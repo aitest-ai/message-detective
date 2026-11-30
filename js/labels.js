@@ -7,9 +7,16 @@
   ];
 
   const JUDGMENTS = {
-    c1: "可信",
-    c2: "不可信",
-    c3: "需再查"
+    c1: "刊登",
+    c2: "退稿",
+    c3: "先壓著"
+  };
+
+  const PLACEMENTS = {
+    1: "讀者投書",
+    2: "小角落",
+    3: "內頁",
+    4: "頭版"
   };
 
   function clueLabel(id) {
@@ -21,10 +28,16 @@
     return JUDGMENTS[code] || "";
   }
 
+  function placementLabel(level) {
+    return PLACEMENTS[Number(level)] || "";
+  }
+
   root.MDALabels = {
     CLUES: CLUES,
     JUDGMENTS: JUDGMENTS,
+    PLACEMENTS: PLACEMENTS,
     clueLabel: clueLabel,
-    judgmentLabel: judgmentLabel
+    judgmentLabel: judgmentLabel,
+    placementLabel: placementLabel
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

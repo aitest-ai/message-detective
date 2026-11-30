@@ -1,12 +1,12 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "townName": "青禾鎮",
-  "stamina": 3,
+  "dayStamina": 10,
+  "maxCluesPerMessage": 4,
+  "chapterSize": 3,
   "messagesPerDay": 6,
-  "minMessagesPerDay": 6,
-  "maxMessagesPerDay": 8,
-  "evenSplit": true,
   "startingCoins": 10,
+  "startingTrust": 50,
   "confidenceMap": {
     "1": 0.55,
     "2": 0.70,
@@ -18,11 +18,17 @@
   "biasMinSamples": 4,
   "modelJudge": false,
   "storageKeys": {
-    "current": "mda.current.v1",
-    "history": "mda.history.v1",
-    "imported": "mda.imported.v1",
-    "checkerLog": "mda.checkerLog.v1",
-    "pin": "mda.pin.v1",
-    "published": "mda.published.v1"
+    "current": "mda.current.v3",
+    "history": "mda.history.v3",
+    "imported": "mda.imported.v3",
+    "checkerLog": "mda.checkerLog.v3",
+    "pin": "mda.pin.v3",
+    "pinShadow": "mda.pinb.v3",
+    "sound": "mda.sound.v3",
+    "roster": "mda.roster.v3",
+    "periods": "mda.periods.v3",
+    "passLock": "mda.passlock.v3",
+    "seatPass": "mda.seatpass.v3",
+    "attempts": "mda.attempts.v3"
   }
 }

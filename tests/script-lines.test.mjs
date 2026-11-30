@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
+new Function(readFileSync(new URL("../js/seal-boot.js", import.meta.url), "utf8"))();
 const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map };
 context.globalThis = context;

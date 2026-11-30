@@ -5,7 +5,7 @@
       itemId: record.itemId || "",
       claim: record.claim || "",
       order: Number(record.order || 0),
-      clues: (record.clues || []).slice(0, 3),
+      clues: (record.clues || []).slice(0, 4),
       firstJudgment: record.firstJudgment || "",
       firstConfidence: Number(record.firstConfidence || 0),
       finalJudgment: record.finalJudgment || "",
@@ -26,7 +26,7 @@
   function canon(session) {
     var draft = session.draft || {};
     return JSON.stringify({
-      v: 4,
+      v: 5,
       classCode: session.classCode || "",
       code: session.code || "",
       day: Number(session.day || 0),
@@ -48,7 +48,17 @@
         reasons: draft.reasons || [],
         opened: draft.opened || {}
       },
-      summary: session.summary || null
+      summary: session.summary || null,
+      passSalt: session.passSalt || "",
+      passHash: session.passHash || "",
+      chapter: Number(session.chapter || 0),
+      staminaLeft: session.staminaLeft == null ? null : Number(session.staminaLeft),
+      trust: session.trust == null ? null : Number(session.trust),
+      parked: session.parked || {},
+      reveals: session.reveals || {},
+      pinEcho: session.pinEcho || null,
+      periodId: session.periodId || "",
+      passLock: session.passLock || []
     });
   }
 
@@ -68,7 +78,7 @@
       var coin = Number(record.finalConfidence);
       if (!(coin >= 1 && coin <= 4)) return "coin";
       var clues = record.clues || [];
-      if (clues.length > 3) return "stamina";
+      if (clues.length > 4) return "stamina";
       for (var c = 0; c < clues.length; c += 1) {
         if (!cluesOk[clues[c]]) return "clue";
       }
@@ -76,14 +86,15 @@
     return "";
   }
 
-  function publishedText() {
-    return JSON.stringify({ v: 1, published: true });
+  function chapterIds(itemIds, chapter, size) {
+    const start = Number(chapter || 0) * Number(size || 3);
+    return (itemIds || []).slice(start, start + Number(size || 3));
   }
 
   root.MDASession = {
     safeRecord: safeRecord,
     canon: canon,
     validateClose: validateClose,
-    publishedText: publishedText
+    chapterIds: chapterIds
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -3,3 +3,6 @@ node_modules/
 .DS_Store
 question-bank-v2.json
 *.plain.json
+tools/seal.key
+tools/__pycache__/
+js/seal-boot.js

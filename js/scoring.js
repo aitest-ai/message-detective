@@ -102,7 +102,6 @@
     const studentTrue = trust / decided.length;
     const actualFalse = actual.falseCount / actual.total;
     const actualTrue = 1 - actualFalse;
-    const pct = function (value) { return Math.round(value * 100); };
     let code = "mix";
     let label = "這次沒有明顯的一律判真或一律判假。";
     if (studentFalse >= 0.75 && studentFalse - actualFalse >= 0.25) {
@@ -115,8 +114,33 @@
     return {
       code: code,
       label: label,
-      note: "你在有下判斷的題裡，選不可信的是 " + pct(studentFalse) + "%。今天這 " + actual.total + " 則裡，實際不可信的是 " + pct(actualFalse) + "%。"
+      note: code === "mix" ? "刊登和退稿都有，沒有明顯偏一邊。" : "和這一批稿的實際情況比起來，差了一截。這裡不寫精確百分比。"
     };
+  }
+
+  function starsFor(scored) {
+    if (!scored.length || scored.length < 2) return null;
+    const correct = scored.filter(function (row) { return row.correct; }).length;
+    const ratio = correct / scored.length;
+    if (ratio >= 0.8) return 3;
+    if (ratio >= 0.5) return 2;
+    if (ratio > 0) return 1;
+    return 0;
+  }
+
+  function titleFor(stars) {
+    if (stars == null) return "這章下判斷的稿太少，先不給稱號";
+    if (stars >= 3) return "總編目光";
+    if (stars === 2) return "副刊編輯";
+    if (stars === 1) return "見習校對";
+    return "還在學排版";
+  }
+
+  function coinsBand(shown, start, state) {
+    if (state === "hidden") return "hidden";
+    if (shown <= 0) return "見底";
+    if (shown < start) return "變少";
+    return "還在";
   }
 
   function studentSummary(rows, config, actual) {
@@ -134,13 +158,18 @@
       return scoreDelta(row.correct, row.confidence, row.judgment, config);
     }));
     const brierRaw = brierScore(rows, config);
+    const stars = starsFor(scored);
+    const coinsState = scored.length < 2 ? "hidden" : "show";
     return {
       buckets: buckets,
       unsure: { count: unsure.count, total: unsure.total },
       brier: scored.length >= 2 ? roundBrier(brierRaw) : null,
       brierState: scored.length === 0 ? "none" : scored.length === 1 ? "hidden" : "show",
-      coinsShown: scored.length === 1 ? null : coins.shown,
-      coinsState: scored.length === 1 ? "hidden" : "show",
+      coinsShown: scored.length < 2 ? null : coins.shown,
+      coinsState: coinsState,
+      coinsBand: coinsBand(coins.shown, config.startingCoins, coinsState),
+      stars: stars,
+      title: titleFor(stars),
       bias: bias(rows, config, actual)
     };
   }
@@ -157,6 +186,8 @@
     unsureRate: unsureRate,
     floorOutcome: floorOutcome,
     bias: bias,
+    starsFor: starsFor,
+    titleFor: titleFor,
     studentSummary: studentSummary
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

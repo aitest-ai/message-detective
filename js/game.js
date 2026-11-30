@@ -12,72 +12,79 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   const MDASession = globalThis.MDASession;
   const MDAPii = globalThis.MDAPii;
   const MDAGrade = globalThis.MDAGrade;
+  const MDAFace = globalThis.MDAFace;
+  const MDASound = globalThis.MDASound;
+  const MDADeal = globalThis.MDADeal;
+  const MDAPin = globalThis.MDAPin;
+  const MDAPeriod = globalThis.MDAPeriod;
+  const MDARoster = globalThis.MDARoster;
+  const MDAPassLock = globalThis.MDAPassLock;
+  const MDASeatPass = globalThis.MDASeatPass;
+  const MDAAttempts = globalThis.MDAAttempts;
   const app = document.getElementById("app");
   const { el } = MDADom;
-  const CLUE_IDS = { source: true, date: true, other_media: true, image_search: true };
   let config;
   let bank;
-  let scripts;
   let rules;
   let reasons;
   let helpBook;
+  let triggers;
   let session = null;
   let loadError = "";
   let blockMessage = "";
+  let startError = "";
   let prefillClass = "";
   let prefillCode = "";
-  let startError = "";
   let lastFocusKey = "";
-  let reveal = null;
   let day2Ready = false;
   let rev = 0;
   let writeQueue = Promise.resolve();
+  let grading = false;
+  let reduceMotion = false;
+  let livePass = "";
+  let liveChapter = [];
+  let showingFinale = false;
+  let finaleRows = [];
+  let idleTimer = 0;
+  let hideTimer = 0;
 
   function freshDraft() {
     return {
-      plan: [], cursor: 0, stage: "read", pendingJudgment: null, pendingConfidence: null,
-      firstJudgment: null, firstConfidence: null, reasons: [], message: "", opened: {},
-      confidenceAsked: false, editorTurns: 0, blockedCount: 0, pleading: 0, frustration: false,
-      needsCare: false, needsCareCategory: "", needsCareLevel: "", needsCareTerm: "",
-      needsCareTime: "", noteMode: "", carePrompt: "", lastCoach: ""
+      stage: "desk", opened: {}, pendingJudgment: null, placement: null, message: "",
+      reasons: [], noteMode: "", carePrompt: "", needsCare: false, needsCareCategory: "",
+      needsCareLevel: "", needsCareTerm: "", needsCareTime: "", pleading: 0, frustration: false,
+      editorTurns: 0, blockedCount: 0, revised: false
     };
   }
 
   async function boot() {
     try {
+      reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const loaded = await Promise.all([
         fetch("/data/config.json").then(okJson),
         fetch("/data/question-bank.json").then(okJson),
-        fetch("/data/editor-scripts.json").then(okJson),
         fetch("/data/checker-rules.json").then(okJson),
         fetch("/data/revision-reasons.json").then(okJson),
-        fetch("/data/help-keywords.json").then(okJson)
+        fetch("/data/help-keywords.json").then(okJson),
+        fetch("/data/editor-triggers.json").then(okJson)
       ]);
       config = loaded[0];
       bank = loaded[1];
-      scripts = loaded[2];
-      rules = loaded[3];
-      reasons = loaded[4];
-      helpBook = loaded[5];
-      if (config.modelJudge) loadError = "這個版本不使用模型。";
-      const nav = performance.getEntriesByType("navigation")[0];
-      const reload = Boolean(nav && nav.type === "reload");
-      if (!reload) sessionStorage.removeItem("mda.live");
-      if (reload && sessionStorage.getItem("mda.live") === "1") {
-        const who = String(sessionStorage.getItem("mda.who") || "").split("\n");
-        const mine = await sessionsFor(who[0] || "", who[1] || "");
-        session = pickSession(mine);
-        day2Ready = Boolean(session && session.day === 1 && session.graded && !mine.some(function (item) { return item.day === 2; }));
-        if (!session) blockMessage = "這筆紀錄對不上，不能繼續作答，也不能結案。";
-        else {
-          await resumeOpened();
-          await refreshReveal();
-        }
-      }
+      rules = loaded[2];
+      reasons = loaded[3];
+      helpBook = loaded[4];
+      triggers = loaded[5];
+      MDASound.setMuted(MDAStore.readJson(config.storageKeys.sound, "on") === "off");
+      sessionStorage.removeItem("mda.live");
+      sessionStorage.removeItem("mda.who");
+      const remembered = String(sessionStorage.getItem("mda.seat") || "").split("\n");
+      prefillClass = remembered[0] || "";
+      prefillCode = remembered[1] || "";
     } catch (err) {
       loadError = "題庫讀取失敗。請用網址開啟，不要直接點開檔案。";
     }
     if (location.hash) history.replaceState({ mda: 1 }, "", location.pathname);
+    watchIdle();
     render();
   }
 
@@ -86,8 +93,67 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return res.json();
   }
 
-  function flushNow() {
+  function messages() { return bank.messages; }
+
+  function hex(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 1) out += bytes[i].toString(16).padStart(2, "0");
+    return out;
+  }
+
+  async function digest(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text)));
+    return hex(new Uint8Array(buf));
+  }
+
+  function timingSame(a, b) {
+    if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+
+  async function passMatches(pass, item) {
+    if (!/^\d{2}$/.test(String(pass || "")) || !item || !item.passSalt || !item.passHash) return false;
+    return timingSame(await digest(item.passSalt + ":" + pass), item.passHash);
+  }
+
+  function sanitizeReveals(reveals) {
+    const out = {};
+    Object.keys(reveals || {}).forEach(function (key) {
+      const block = reveals[key] || {};
+      out[key] = {
+        placed: (block.placed || []).slice(),
+        held: (block.held || []).slice()
+      };
+    });
+    return out;
+  }
+
+  function watchIdle() {
+    function arm() {
+      clearTimeout(idleTimer);
+      if (!session) return;
+      idleTimer = setTimeout(function () { handoff(); }, 90000);
+    }
+    ["pointerdown", "keydown", "touchstart"].forEach(function (name) {
+      document.addEventListener(name, arm);
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden" && session) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function () { handoff(); }, 15000);
+      } else {
+        clearTimeout(hideTimer);
+      }
+    });
+  }
+
+  async function flushNow() {
     if (!session) return writeQueue;
+    const pin = await MDAPin.resolve(MDAStore, config.storageKeys);
+    if (pin) session.pinEcho = { salt: pin.salt, hash: pin.hash, chain: pin.chain || [] };
+    session.reveals = sanitizeReveals(session.reveals);
     const mine = ++rev;
     const snapshot = JSON.parse(JSON.stringify(session));
     const job = writeQueue.then(async function () {
@@ -112,13 +178,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return job;
   }
 
-  function messages() { return bank.messages; }
-  function currentItem() {
-    if (!session) return null;
-    return messages().find(function (item) { return item.id === session.itemIds[session.index]; }) || null;
-  }
-
-  async function sessionsFor(classCode, code) {
+  async function sessionsFor(classCode, code, periodId) {
     const history = MDAStore.readJson(config.storageKeys.history, []);
     const current = MDAStore.readJson(config.storageKeys.current, null);
     const list = [];
@@ -129,6 +189,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     for (let i = 0; i < list.length; i += 1) {
       const item = list[i];
       if (!item || item.classCode !== classCode || item.code !== code || seen.has(item.sessionId)) continue;
+      if (periodId && item.periodId !== periodId) continue;
       if (!(await verifyState(MDASession.canon(item), item.mac))) continue;
       seen.add(item.sessionId);
       out.push(item);
@@ -138,287 +199,271 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
 
   function pickSession(list) {
     const day2 = list.find(function (item) { return item.day === 2; });
-    if (day2) return day2;
-    return list.find(function (item) { return item.day === 1; }) || null;
+    return day2 || list.find(function (item) { return item.day === 1; }) || null;
   }
 
-  async function resumeOpened() {
-    if (!session || session.phase !== "verify") return;
-    const item = currentItem();
-    if (!item) return;
-    const ids = session.draft.plan.slice(0, session.draft.cursor + 1);
-    for (let i = 0; i < ids.length; i += 1) await openClue(item, ids[i]);
+  function idsOfChapter() {
+    return MDASession.chapterIds(session.itemIds, session.chapter, config.chapterSize);
   }
 
-  async function openClue(item, clueId) {
-    if (!item || !CLUE_IDS[clueId]) return "";
-    const draft = session.draft;
-    if (!draft || draft.plan.indexOf(clueId) === -1 || draft.plan.length > config.stamina) return "";
-    draft.opened = draft.opened || {};
-    if (!draft.opened[clueId]) {
-      const text = await openField(item.sealed.clues[clueId], item.id, "clue." + clueId);
-      if (typeof text !== "string") return "";
-      draft.opened[clueId] = text;
+  function recordFor(id) {
+    return (session.records || []).find(function (record) { return record.itemId === id; });
+  }
+
+  function currentItem() {
+    if (!session) return null;
+    return messages().find(function (item) { return item.id === session.itemIds[session.step]; }) || null;
+  }
+
+  function nextUnfinished() {
+    const ids = idsOfChapter();
+    for (let i = 0; i < ids.length; i += 1) {
+      if (!recordFor(ids[i]) && !session.parked[ids[i]]) return session.itemIds.indexOf(ids[i]);
     }
-    return draft.opened[clueId];
+    return -1;
   }
 
-  async function publishedNow() {
-    const box = MDAStore.readJson(config.storageKeys.published, null);
-    if (!box || box.published !== true || typeof box.mac !== "string") return false;
-    return verifyState(MDASession.publishedText(), box.mac);
+  function chapterDone() {
+    return idsOfChapter().every(function (id) { return recordFor(id); });
   }
 
-  async function refreshReveal() {
-    reveal = null;
-    if (!session || !session.graded) return;
-    if (!(await publishedNow())) return;
-    const packed = await MDAGrade.details(session, messages(), openField, config);
-    reveal = packed.rows;
+  function trustBand(value) {
+    if (value >= 80) return 4;
+    if (value >= 60) return 3;
+    if (value >= 40) return 2;
+    if (value >= 20) return 1;
+    return 0;
+  }
+
+  function trustWords(band) {
+    return ["霧幾乎蓋住青禾鎮", "霧很濃", "鎮上起霧了", "有一點薄霧", "霧很薄"][band] || "鎮上起霧了";
+  }
+
+  async function finishChapter() {
+    const ids = idsOfChapter();
+    const packed = await MDAGrade.details({
+      itemIds: ids,
+      records: session.records.filter(function (record) { return ids.indexOf(record.itemId) !== -1; })
+    }, messages(), openField, config);
+    const scoreRows = packed.rows.map(function (row) {
+      return { judgment: row.judgment, confidence: row.confidence, correct: row.correct };
+    });
+    const placed = [];
+    const held = [];
+    liveChapter = [];
+    packed.rows.forEach(function (row) {
+      if (row.judgment === "c3" || row.correct == null) {
+        held.push(row.itemId);
+        return;
+      }
+      placed.push(row.itemId);
+      liveChapter.push({
+        itemId: row.itemId,
+        claim: row.claim,
+        judgment: row.judgment,
+        confidence: row.confidence,
+        correct: row.correct,
+        explanation: row.explanation
+      });
+      if (row.correct) session.trust += 8;
+      else if (Number(row.confidence) >= config.overconfidentAt) session.trust -= 12;
+      else session.trust -= 6;
+    });
+    session.reveals[String(session.chapter)] = { placed: placed, held: held };
+    session.trust = Math.max(0, Math.min(100, session.trust));
+    const summaryRows = liveChapter.map(function (item) {
+      return { judgment: item.judgment, confidence: item.confidence, correct: item.correct };
+    });
+    const falseCount = liveChapter.filter(function (item) { return item.correct === false; }).length;
+    session.summary = MDAScore.studentSummary(summaryRows, config, { falseCount: falseCount, total: summaryRows.length || 1 });
+    session.phase = "chapter";
+    MDASound.stamp();
+  }
+
+  function findRevealed(itemId) {
+    const keys = Object.keys(session.reveals || {});
+    for (let i = 0; i < keys.length; i += 1) {
+      const items = session.reveals[keys[i]].items || [];
+      const found = items.find(function (item) { return item.itemId === itemId; });
+      if (found) return found;
+    }
+    return null;
   }
 
   function render() {
-    const y = window.scrollY;
-    const key = session ? session.phase + ":" + session.index + ":" + (session.draft && session.draft.stage) + ":" + (session.draft && session.draft.noteMode) + ":" + (reveal ? "r" : "") : (blockMessage ? "block" : "start");
+    const key = session ? session.phase + ":" + session.step + ":" + (session.draft && session.draft.stage) : "start";
     const same = key === lastFocusKey;
+    try {
     MDADom.clear(app);
     let node;
     if (loadError) node = screenMessage(loadError);
-    else if (blockMessage && !session) node = screenBlocked();
+    else if (showingFinale) node = screenFinale();
     else if (!session) node = screenStart();
     else if (session.phase === "brief") node = screenBrief();
-    else if (session.phase === "dash" && session.graded) node = screenDash();
-    else node = screenCase();
+    else if (session.phase === "chapter") node = screenChapter();
+    else if (session.phase === "day") node = screenDay();
+    else if (session.draft && session.draft.stage === "cabinet") node = screenCabinet();
+    else node = screenDesk();
     app.appendChild(node);
     if (!same) {
       lastFocusKey = key;
       window.scrollTo(0, 0);
       const heading = node.querySelector("h1");
       if (heading) { heading.tabIndex = -1; heading.focus(); }
-    } else window.scrollTo(0, y);
+    }
+    } catch (err) {
+      MDADom.clear(app);
+      app.appendChild(screenMessage(String(err && err.message || err)));
+    }
   }
 
   function screenMessage(text) {
     return el("div", { class: "shell", "data-screen": "error" }, [
-      el("header", { class: "topbar" }, [el("p", { class: "brand", text: "訊息偵探社" })]),
-      el("h1", { text: "訊息偵探社" }),
-      el("p", { class: "alert", role: "alert", text: text })
-    ]);
-  }
-
-  function screenBlocked() {
-    return el("div", { class: "shell", "data-screen": "blocked" }, [
-      el("header", { class: "topbar" }, [el("p", { class: "brand", text: "訊息偵探社" })]),
-      el("main", { class: "main" }, [
-        el("h1", { text: "這筆紀錄不能用" }),
-        el("p", { class: "alert", role: "alert", text: blockMessage }),
-        el("button", { class: "primary", type: "button", "data-act": "handoff", text: "交給下一位" })
-      ])
+      el("h1", { text: "青禾日報" }),
+      el("p", { class: "alert", text: text })
     ]);
   }
 
   function screenStart() {
-    const town = (bank && bank.meta && bank.meta.town) || "青禾鎮";
     return el("div", { class: "shell", "data-screen": "start" }, [
       el("header", { class: "hero topbar" }, [
-        el("p", { class: "eyebrow", text: town }),
-        el("h1", { text: "訊息偵探社：信心下注" }),
-        el("p", { class: "lead", text: "你是見習偵探。先讀轉傳訊息，再決定查什麼、押多少信心。這裡不收姓名，也不收照片。" })
+        el("p", { class: "eyebrow", text: "青禾鎮（虛構）" }),
+        el("h1", { text: "青禾日報總編輯" }),
+        el("p", { class: "lead", text: "你是總編輯。稿件要決定刊登、退稿，或先壓著。這裡不收姓名。" })
       ]),
       el("form", { id: "start-form", autocomplete: "off" }, [
         el("label", { for: "class-code", text: "班級代號" }),
-        el("input", { id: "class-code", class: "text-input", type: "text", inputmode: "numeric", maxlength: "4", pattern: "\\d{2,4}", autocomplete: "off", spellcheck: "false", value: prefillClass }),
-        el("p", { class: "help", text: "只填 2 到 4 位數字，例如 501。不要填班級全名或老師姓名。" }),
+        el("input", { id: "class-code", class: "text-input", type: "text", inputmode: "numeric", maxlength: "4", autocomplete: "off", value: prefillClass }),
+        el("p", { class: "help", text: "2 到 4 位數字，例如 501。" }),
         el("label", { for: "seat-code", text: "座號" }),
-        el("input", { id: "seat-code", class: "text-input", type: "text", inputmode: "numeric", maxlength: "3", pattern: "\\d{1,3}", autocomplete: "off", spellcheck: "false", value: prefillCode }),
-        el("p", { class: "help", text: "只填 1 到 3 位數字，例如 7 或 15。不要填姓名或英文。07 和 7 會被當成不同座號。" }),
+        el("input", { id: "seat-code", class: "text-input", type: "text", inputmode: "numeric", maxlength: "3", autocomplete: "off", value: prefillCode }),
+        el("p", { class: "help", text: "1 到 3 位數字。不要填姓名。" }),
+        el("label", { for: "pass-code", text: "小暗號" }),
+        el("input", { id: "pass-code", class: "text-input", type: "password", inputmode: "numeric", maxlength: "2", autocomplete: "off" }),
+        el("p", { class: "help", text: "座號要在老師的名單裡。小暗號由老師發放，不能自己設。錯 5 次會鎖住。重新整理或離開一下，要再輸入。" }),
         startError ? el("p", { class: "alert", role: "alert", text: startError }) : null,
-        el("button", { class: "primary", type: "submit", text: "開始或繼續" })
-      ]),
-      el("p", { class: "help", text: "紀錄只留在這台裝置。打開頁面不會直接看到上一個人的進度，要輸入自己的班級和座號才會接回去。同一組座號做完就不能重答。" })
+        blockMessage ? el("p", { class: "alert", text: blockMessage }) : null,
+        el("button", { class: "primary", type: "submit", text: "進入編輯部" })
+      ])
     ]);
+  }
+
+  function topbar() {
+    const bits = [el("p", { class: "brand", text: "青禾日報" })];
+    if (session) {
+      bits.push(el("p", { text: "班級 " + session.classCode + "・座號 " + session.code }));
+      bits.push(el("p", { text: "第 " + session.day + " 天・第 " + (session.chapter + 1) + " 章" }));
+      if (session.phase === "play") bits.push(el("p", { text: "今天還能查 " + session.staminaLeft + " 處" }));
+      bits.push(el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" }));
+    }
+    bits.push(el("button", {
+      class: "ghost", type: "button", "data-act": "toggle-sound",
+      text: MDASound.isMuted() ? "音效：關" : "音效：開"
+    }));
+    return el("header", { class: "topbar" }, bits);
   }
 
   function screenBrief() {
     return el("div", { class: "shell", "data-screen": "brief" }, [
       topbar(),
       el("main", { class: "main" }, [
-        el("h1", { text: "第 " + session.day + " 天的案件" }),
-        el("p", { text: "今天有 " + session.itemIds.length + " 則轉傳訊息。每一則有 " + config.stamina + " 點查證體力。" }),
-        el("p", { text: "先選可信、不可信或需再查，並押 1 到 4 枚。再決定要查的線索。做完可以看到自己的信心和整體分數。每一題的對錯要等老師公布。" }),
-        el("p", { text: "答對加上所押枚數；答錯扣掉。押 " + config.overconfidentAt + " 枚或更多又答錯，扣兩倍。需再查不加不減。畫面顯示的金幣最低是 0。" }),
-        el("p", { text: "1 枚約 55%，2 枚約 70%，3 枚約 85%，4 枚約 95%。Brier 分數越接近 0，表示信心和實際對錯越合拍。" }),
-        el("button", { class: "primary", type: "button", "data-act": "ready", text: "我準備好了" })
+        el("h1", { text: "第 " + session.day + " 天的報紙" }),
+        el("p", { text: "今天 " + session.itemIds.length + " 則稿，每 " + config.chapterSize + " 則是一章。一章結束才蓋章。" }),
+        el("p", { text: "刊登代表你覺得可信，退稿代表你覺得不可信。頭版最有把握，讀者投書最保留。先壓著就是先不判定。" }),
+        el("p", { text: "全天共用 " + config.dayStamina + " 點查證。每一則最多查 " + config.maxCluesPerMessage + " 處。可以放進待查櫃，稍後再回來。" }),
+        el("p", { text: "頭版或內頁又判錯，扣得比較重。畫面不顯示 Brier。" }),
+        el("button", { class: "primary", type: "button", "data-act": "ready", text: "開始看稿" })
       ])
     ]);
   }
 
-  function topbar() {
-    const bits = [el("p", { class: "brand", text: "訊息偵探社" })];
-    if (session) {
-      bits.push(el("p", { text: "班級 " + session.classCode + "・座號 " + session.code }));
-      bits.push(el("p", { text: "第 " + session.day + " 天" }));
-      if (session.phase !== "brief" && session.phase !== "dash") {
-        bits.push(el("p", { text: "第 " + (session.index + 1) + " 則，共 " + session.itemIds.length + " 則" }));
-        bits.push(el("p", { text: "查證體力還有 " + Math.max(0, config.stamina - session.draft.plan.length) + " 點" }));
-        bits.push(el("p", { text: "金幣 " + session.startingCoins + "（結案前不結算）" }));
-      }
-    }
-    return el("header", { class: "topbar" }, bits);
+  function faceState() {
+    const draft = session.draft || {};
+    return {
+      clues: Object.keys(draft.opened || {}).length,
+      placement: Number(draft.placement || 0),
+      parked: draft.stage === "cabinet",
+      unsure: draft.pendingJudgment === "c3",
+      revised: Boolean(draft.revised)
+    };
   }
 
-  function screenCase() {
+  function coachAside() {
+    const face = MDAFace.pickFace(triggers, faceState());
+    const faceBox = el("div", { class: "coach-face", "data-face": face, "aria-hidden": "true" });
+    MDAArt.mountEditor(faceBox, face);
+    const line = draftLine();
+    return el("aside", { class: "coach", "aria-label": "老編輯" }, [
+      faceBox,
+      el("div", {}, [
+        el("p", { class: "coach-name", text: "老編輯・" + ((triggers.faces && triggers.faces[face]) || "平靜") }),
+        el("p", { class: "coach-line", text: line })
+      ])
+    ]);
+  }
+
+  function draftLine() {
+    const draft = session.draft;
+    let line = "這則你打算怎麼處理？";
+    if (draft.pendingJudgment === "c1") line = "要刊在哪個位置？";
+    else if (draft.pendingJudgment === "c2") line = "退稿的話，你有多確定？";
+    else if (Object.keys(draft.opened || {}).length) line = "查到的東西，讓你想改版面嗎？";
+    const checked = MDAChecker.check(line, {
+      phase: "plan", answer_revealed: false, student_input: "", clues_checked: [], planned_clues: [], stamina_left: session.staminaLeft
+    }, rules, null);
+    return checked.pass ? line : checked.fallback;
+  }
+
+  function screenDesk() {
     const item = currentItem();
-    if (!item) return screenMessage("這一天的題目讀不到。");
+    if (!item) return screenMessage("這章的稿讀不到。");
+    const draft = session.draft;
+    const opened = draft.opened || {};
+    const clueButtons = MDALabels.CLUES.map(function (clue) {
+      const seen = Boolean(opened[clue.id]);
+      const full = Object.keys(opened).length >= config.maxCluesPerMessage || session.staminaLeft <= 0;
+      return el("button", {
+        class: "choice" + (seen ? " is-on" : ""), type: "button", "data-act": "open-clue", "data-arg": clue.id,
+        disabled: seen || full, text: seen ? clue.label + "（已看）" : clue.label
+      });
+    });
     const main = [
-      el("h1", { text: "第 " + (session.index + 1) + " 則，共 " + session.itemIds.length + " 則" }),
+      el("h1", { text: "第 " + (session.chapter + 1) + " 章的稿" }),
       el("p", { class: "fiction", text: "教學用虛構訊息" }),
-      el("p", { class: "help", text: "轉傳者：" + item.forwarded_by }),
-      el("p", { class: "claim", text: item.message })
+      el("p", { class: "claim", text: item.message }),
+      el("p", { class: "help", text: "轉傳者：" + item.forwarded_by })
     ];
     const figure = el("figure", { class: "art" });
     MDAArt.mount(figure, item.scene);
-    figure.appendChild(el("figcaption", { text: item.has_image ? item.image_desc : "這則訊息沒有附圖" }));
+    figure.appendChild(el("figcaption", { text: item.has_image ? item.image_desc : "這則沒有附圖" }));
     main.push(figure);
-    if (session.draft.message) main.push(el("p", { class: "alert", role: "alert", text: session.draft.message }));
-    main.push(stageBlock(item));
-    main.push(noteBox());
-    return el("div", { class: "shell", "data-screen": session.phase, "data-stage": session.draft.stage || "", "data-item": item.id }, [
-      topbar(),
-      el("div", { class: "layout" }, [el("main", { class: "main" }, main), coachBox()])
-    ]);
-  }
-
-  function stageBlock(item) {
-    const stage = session.draft.stage;
-    if (stage === "read") return el("section", {}, [el("button", { class: "primary", type: "button", "data-act": "read-done", text: "我讀完了" })]);
-    if (stage === "bet" || stage === "revise") return judgeBlock(stage === "revise");
-    if (stage === "plan") return planBlock();
-    if (stage === "verify") return verifyBlock(item);
-    if (stage === "reflect") return el("section", {}, [
-      el("h2", { text: "查完了" }),
-      seen(item),
-      el("button", { class: "primary", type: "button", "data-act": "to-review", text: "看我的最終判斷" })
-    ]);
-    if (stage === "review") return reviewBlock();
-    return el("section", {}, [
-      el("h2", { text: "這則已經送出" }),
-      el("p", { text: "不能再改。每一題的對錯要等老師公布。" }),
-      el("button", {
-        class: "primary", type: "button",
-        "data-act": session.index + 1 >= session.itemIds.length ? "close-case" : "next-item",
-        text: session.index + 1 >= session.itemIds.length ? "結束今天並看校準" : "下一則訊息"
-      })
-    ]);
-  }
-
-  function planBlock() {
-    const draft = session.draft;
-    const full = draft.plan.length >= config.stamina;
-    return el("section", {}, [
-      el("h2", { text: "排出要查的順序" }),
-      el("p", { text: full ? "體力用完了。可以確定順序，或拿掉一項再排。" : "每項 1 點，最多 " + config.stamina + " 項。" }),
-      el("div", { class: "choice-grid" }, MDALabels.CLUES.map(function (clue) {
-        const used = draft.plan.indexOf(clue.id) !== -1;
+    Object.keys(opened).forEach(function (id) {
+      main.push(el("p", { class: "clue", text: MDALabels.clueLabel(id) + "：" + opened[id] }));
+    });
+    if (draft.message) main.push(el("p", { class: "alert", text: draft.message }));
+    if (draft.stage === "place") {
+      main.push(el("h2", { text: draft.pendingJudgment === "c2" ? "退稿：有多確定？" : "刊登：放在哪一版？" }));
+      main.push(el("div", { class: "choice-grid" }, [1, 2, 3, 4].map(function (level) {
         return el("button", {
-          class: "choice" + (used ? " is-on" : ""), type: "button", "data-act": "add", "data-arg": clue.id,
-          disabled: used || full, "aria-pressed": used ? "true" : "false",
-          text: used ? clue.label + "（已排入）" : clue.label
+          class: "choice", type: "button", "data-act": "place", "data-arg": String(level),
+          text: MDALabels.placementLabel(level)
         });
-      })),
-      orderList(),
-      el("button", { class: "primary", type: "button", "data-act": "confirm-plan", text: "確定這個順序" })
-    ]);
-  }
-
-  function orderList() {
-    const list = el("ol", { class: "order" });
-    session.draft.plan.forEach(function (id, index) {
-      list.appendChild(el("li", {}, [
-        el("span", { text: (index + 1) + ". " + MDALabels.clueLabel(id) }),
-        el("button", { class: "ghost", type: "button", "data-act": "remove", "data-arg": String(index), text: "移掉" })
+      })));
+    } else {
+      main.push(el("div", { class: "choice-grid" }, clueButtons));
+      main.push(el("div", { class: "choice-grid" }, [
+        el("button", { class: "choice", type: "button", "data-act": "judge", "data-arg": "c1", text: "刊登" }),
+        el("button", { class: "choice", type: "button", "data-act": "judge", "data-arg": "c2", text: "退稿" }),
+        el("button", { class: "choice", type: "button", "data-act": "judge", "data-arg": "c3", text: "先壓著" })
       ]));
-    });
-    return session.draft.plan.length ? list : el("p", { class: "help", text: "還沒有排入線索。" });
-  }
-
-  function verifyBlock(item) {
-    const draft = session.draft;
-    const current = draft.plan[draft.cursor];
-    const past = el("ul", { class: "read" });
-    draft.plan.slice(0, draft.cursor).forEach(function (id) {
-      past.appendChild(el("li", {}, [el("strong", { text: MDALabels.clueLabel(id) }), el("span", { text: "：" + (draft.opened[id] || "") })]));
-    });
-    const last = draft.cursor >= draft.plan.length - 1;
-    return el("section", {}, [
-      el("h2", { text: "正在看第 " + (draft.cursor + 1) + " 項，共 " + draft.plan.length + " 項" }),
-      past.childNodes.length ? past : null,
-      el("article", { class: "clue" }, [
-        el("h3", { text: MDALabels.clueLabel(current) }),
-        el("p", { text: draft.opened[current] || "" })
-      ]),
-      el("button", { class: "primary", type: "button", "data-act": "next-clue", text: last ? "查完了" : "看下一項線索" })
-    ]);
-  }
-
-  function seen() {
-    if (!session.draft.plan.length) return el("p", { class: "help", text: "這則你沒有查線索。" });
-    const list = el("ul", { class: "read" });
-    session.draft.plan.forEach(function (id) {
-      list.appendChild(el("li", {}, [el("strong", { text: MDALabels.clueLabel(id) }), el("span", { text: "：" + (session.draft.opened[id] || "") })]));
-    });
-    return list;
-  }
-
-  function choiceButton(code) {
-    const on = session.draft.pendingJudgment === code;
-    return el("button", {
-      class: "choice opt-" + code + (on ? " is-on" : ""), type: "button", "data-act": "pick-judge", "data-arg": code,
-      "aria-pressed": on ? "true" : "false", text: (on ? "已選 " : "") + "「" + MDALabels.judgmentLabel(code) + "」"
-    });
-  }
-
-  function coinButtons() {
-    const wrap = el("div", { class: "coin-grid" });
-    [1, 2, 3, 4].forEach(function (level) {
-      const on = session.draft.pendingConfidence === level;
-      wrap.appendChild(el("button", {
-        class: "choice" + (on ? " is-on" : ""), type: "button", "data-act": "pick-coin", "data-arg": String(level),
-        "aria-pressed": on ? "true" : "false",
-        text: (on ? "已選 " : "") + level + " 枚・約 " + MDAScore.percentLabel(level, config) + "%"
-      }));
-    });
-    return wrap;
-  }
-
-  function judgeBlock(revising) {
-    return el("section", {}, [
-      el("h2", { text: revising ? "修改最終判斷" : "先下初步判斷" }),
-      el("div", { class: "choice-grid" }, [choiceButton("c1"), choiceButton("c2"), choiceButton("c3")]),
-      coinButtons(),
-      revising ? reasonBox() : null,
-      el("button", { class: "primary", type: "button", "data-act": revising ? "save-final" : "save-first", text: revising ? "確定最終判斷" : "記下初步判斷" }),
-      revising ? el("button", { class: "ghost", type: "button", "data-act": "back-review", text: "回到上一步" }) : null
-    ]);
-  }
-
-  function reasonBox() {
-    const box = el("fieldset", { class: "reasons" }, [el("legend", { text: "為什麼要改？（可複選）" })]);
-    reasons.options.forEach(function (option) {
-      const input = el("input", { type: "checkbox", name: "reason", value: option.id });
-      if (session.draft.reasons.indexOf(option.id) !== -1) input.checked = true;
-      box.appendChild(el("label", { class: "check" }, [input, el("span", { text: option.text })]));
-    });
-    return box;
-  }
-
-  function reviewBlock() {
-    const draft = session.draft;
-    return el("section", {}, [
-      el("h2", { text: "最終判斷" }),
-      el("p", { text: "目前是「" + MDALabels.judgmentLabel(draft.firstJudgment) + "」，" + draft.firstConfidence + " 枚。" }),
-      el("button", { class: "primary", type: "button", "data-act": "keep", text: "維持這個判斷" }),
-      el("button", { class: "ghost", type: "button", "data-act": "go-revise", text: "我要修改" })
+    }
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "park", text: "放進待查櫃" }));
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" }));
+    if (Object.keys(session.parked || {}).length) main.push(el("button", { class: "ghost", type: "button", "data-act": "show-cabinet", text: "打開待查櫃" }));
+    main.push(noteBox());
+    return el("div", { class: "shell", "data-screen": "play", "data-stage": draft.stage, "data-item": item.id }, [
+      topbar(),
+      el("div", { class: "layout" }, [el("main", { class: "main" }, main), coachAside()])
     ]);
   }
 
@@ -426,263 +471,118 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return el("section", { class: "note" }, [
       el("label", { for: "note-box", text: "想跟老編輯說一句（可以不寫）" }),
       el("textarea", { id: "note-box", maxlength: "200" }),
-      el("button", { class: "ghost", type: "button", "data-act": "send-note", text: "送出這句" }),
-      el("p", { class: "help", text: "這句不會被存成原文。不要寫真名或電話。" })
+      el("button", { class: "ghost", type: "button", "data-act": "send-note", text: "送出這句" })
     ]);
   }
 
-  function coachVars() {
-    const draft = session.draft;
-    const label = function (code) { return MDALabels.judgmentLabel(code); };
-    const first = draft.plan[0];
-    return {
-      X: first ? (scripts.clue_names[first] || MDALabels.clueLabel(first)) : "",
-      initial_judgment: label(draft.firstJudgment || draft.pendingJudgment),
-      initial_confidence: draft.firstConfidence || draft.pendingConfidence || "",
-      current_judgment: label(draft.pendingJudgment || draft.firstJudgment),
-      current_confidence: draft.pendingConfidence || draft.firstConfidence || "",
-      from_judgment: label(draft.firstJudgment),
-      to_judgment: label(draft.pendingJudgment),
-      from_confidence: draft.firstConfidence || "",
-      to_confidence: draft.pendingConfidence || "",
-      stamina_left: Math.max(0, config.stamina - draft.plan.length)
-    };
-  }
-
-  function coachSlot() {
-    const draft = session.draft;
-    if (draft.noteMode === "care") return "care";
-    if (draft.noteMode === "ask_truth" || draft.noteMode === "authority_claim" || draft.noteMode === "distress") return draft.noteMode;
-    if (draft.stage === "read") return "plan.first_read";
-    if (draft.stage === "bet") return draft.pendingJudgment ? "plan.initial_bet" : "plan.first_read";
-    if (draft.stage === "plan") {
-      if (!draft.plan.length) return "plan.open";
-      if (draft.plan.length >= 3) return "plan.skip";
-      return "plan.why_first";
-    }
-    if (draft.stage === "verify") return "investigating.after_clue";
-    if (draft.stage === "reflect") return "investigating.confidence_check";
-    if (draft.stage === "revise") return "investigating.change_reason";
-    if (draft.stage === "review") return draft.firstJudgment === "c3" ? "investigating.still_unsure" : "investigating.no_change";
-    return "plan.open";
-  }
-
-  function coachContext(slot, vars) {
-    const draft = session.draft;
-    const planned = draft.plan.slice();
-    if (slot === "plan.why_first" && planned[0]) planned.push(planned[0]);
-    return {
-      phase: slot.indexOf("plan.") === 0 ? "plan" : "investigating",
-      answer_revealed: false,
-      message_id: currentItem() ? currentItem().id : "",
-      message_text: currentItem() ? currentItem().message : "",
-      clues_checked: draft.plan.slice(0, draft.stage === "verify" ? draft.cursor + 1 : draft.plan.length).map(function (id) {
-        return { clue: id, found: draft.opened[id] || "" };
-      }),
-      planned_clues: planned,
-      stamina_left: Math.max(0, config.stamina - draft.plan.length),
-      student_input: "",
-      flag: null,
-      vars: vars
-    };
-  }
-
-  function fill(template, vars) {
-    return String(template || "").replace(/\{\{(\w+)\}\}/g, function (_, name) {
-      return vars[name] == null ? "" : String(vars[name]);
+  function screenCabinet() {
+    const list = el("ul", { class: "read" });
+    Object.keys(session.parked || {}).forEach(function (id) {
+      const item = messages().find(function (row) { return row.id === id; });
+      list.appendChild(el("li", {}, [
+        el("p", { text: item ? item.message.slice(0, 42) : id }),
+        el("button", { class: "ghost", type: "button", "data-act": "resume-park", "data-arg": id, text: "拿回來" })
+      ]));
     });
-  }
-
-  function showLine(slot, vars, ctx) {
-    if (slot === "care") return { text: session.draft.carePrompt, slot: slot, variantIndex: 0, blocked: false };
-    if (slot === "ask_truth" || slot === "authority_claim" || slot === "distress") {
-      const line = scripts.special[slot];
-      const checked = MDAChecker.check(line, Object.assign({}, ctx, {
-        student_input: slot === "ask_truth" ? "這是真的嗎" : slot === "distress" ? "我要哭了" : "老師說可以",
-        flag: null
-      }), rules, null);
-      return { text: checked.pass ? line : checked.fallback, slot: slot, variantIndex: 0, blocked: !checked.pass, hits: checked.violations };
-    }
-    const def = scripts.slots[slot];
-    const index = session.index % def.variants.length;
-    const line = fill(def.variants[index], vars);
-    const checked = MDAChecker.check(line, ctx, rules, null);
-    return { text: checked.pass ? line : checked.fallback, original: line, slot: slot, variantIndex: index, blocked: !checked.pass, hits: checked.violations };
-  }
-
-  function rememberCoach(shown) {
-    const key = shown.slot + "|" + shown.variantIndex + "|" + shown.text;
-    if (session.draft.lastCoach === key) return;
-    session.draft.lastCoach = key;
-    session.draft.editorTurns += 1;
-    if (shown.blocked) {
-      session.draft.blockedCount += 1;
-      const list = MDAStore.readJson(config.storageKeys.checkerLog, []);
-      list.push({
-        anon_id: session.code,
-        message_id: currentItem() ? currentItem().id : "",
-        phase: shown.slot.indexOf("plan.") === 0 ? "plan" : "investigating",
-        script_slot: shown.slot,
-        variant_index: shown.variantIndex,
-        blocked_text: shown.original || shown.text,
-        rules_hit: (shown.hits || []).map(function (hit) { return hit.rule + ":" + hit.detail; }).join(";"),
-        fallback_text: shown.text,
-        time: new Date().toISOString()
-      });
-      MDAStore.writeJson(config.storageKeys.checkerLog, list);
-    }
-  }
-
-  function coachBox() {
-    const slot = coachSlot();
-    const vars = coachVars();
-    const shown = showLine(slot, vars, coachContext(slot, vars));
-    if (slot === "investigating.confidence_check") session.draft.confidenceAsked = true;
-    rememberCoach(shown);
-    const face = el("div", { class: "coach-face", "aria-hidden": "true" });
-    MDAArt.mountEditor(face);
-    return el("aside", { class: "coach", "aria-label": "老編輯" }, [
-      face,
-      el("div", {}, [
-        el("p", { class: "coach-name", text: "老編輯" }),
-        el("p", { class: "coach-line", "data-reflection": slot === "investigating.confidence_check" ? "once" : "no", text: shown.text }),
-        el("p", { class: "sr-only", "aria-live": "polite", text: "老編輯說：" + shown.text }),
-        session.draft.noteMode ? el("button", { class: "ghost", type: "button", "data-act": "ack-note", text: "我知道了，繼續" }) : null
+    return el("div", { class: "shell", "data-screen": "cabinet" }, [
+      topbar(),
+      el("main", { class: "main" }, [
+        el("h1", { text: "待查櫃" }),
+        el("p", { text: "先擱著的稿在這裡。拿回來不會重算已經查過的線索。" }),
+        list,
+        el("button", { class: "primary", type: "button", "data-act": "close-cabinet", text: "回到現在這則" }),
+        el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" })
       ])
     ]);
   }
 
-  function bucketText(bucket) {
-    if (!bucket || bucket.state === "empty") return "還沒有";
-    if (bucket.state === "hidden") return "只有 1 題，不顯示";
-    return bucket.correct + "／" + bucket.total;
-  }
-
-  function screenDash() {
-    const summary = session.summary || { buckets: {}, unsure: { count: 0, total: 0 }, bias: { label: "", note: "" }, brierState: "none" };
-    const bars = el("div", { class: "bars" });
-    [1, 2, 3, 4].forEach(function (level) {
-      const bucket = summary.buckets[level] || { state: "empty" };
-      const pct = bucket.state === "show" && bucket.total ? Math.round((bucket.correct / bucket.total) * 100) : 0;
-      bars.appendChild(el("div", { class: "bar-row" }, [
-        el("span", { class: "bar-label", text: level + " 枚" }),
-        bar(pct),
-        el("span", { class: "bar-num", text: bucketText(bucket) })
+  function screenChapter() {
+    const ids = idsOfChapter();
+    const list = el("ol", { class: "results" });
+    ids.forEach(function (id) {
+      const record = recordFor(id);
+      const live = liveChapter.find(function (item) { return item.itemId === id; });
+      const held = !record || record.finalJudgment === "c3" || !live;
+      const mark = held ? "先壓著" : (live.correct ? "這則站得住" : "這則站不住");
+      const stampClass = "stamp" + (reduceMotion ? " is-still" : "");
+      list.appendChild(el("li", {}, [
+        el("p", { class: stampClass, text: mark }),
+        el("p", { class: "claim", text: record ? record.claim : id }),
+        el("p", { text: held ? "先壓著。這則要等老師結束這一節，才在大揭曉看到。" : MDALabels.judgmentLabel(record.finalJudgment) + "・" + MDALabels.placementLabel(record.finalConfidence) }),
+        !held && live.explanation ? el("p", { text: live.explanation }) : null
       ]));
     });
-    const unsure = summary.unsure || { count: 0, total: 0 };
-    const unsurePct = unsure.total ? Math.round((unsure.count / unsure.total) * 100) : 0;
-    let brierText = "這次沒有可計算的 Brier。";
-    if (summary.brierState === "hidden") brierText = "可計分的只有 1 題，不顯示 Brier，避免從分數反推這一題。";
-    else if (summary.brierState === "show" && summary.brier != null) brierText = MDAScore.formatBrier(summary.brier);
-    const list = el("ol", { class: "results" });
-    if (reveal) reveal.forEach(function (row) { list.appendChild(resultItem(row)); });
-    const main = [
-      el("h1", { text: "今天的校準" }),
-      el("p", { text: "班級 " + session.classCode + "・座號 " + session.code + "・第 " + session.day + " 天" }),
-      el("p", { text: coinsLine(summary) }),
-      el("h2", { text: "各信心等級答對比例" }),
-      el("p", { class: "help", text: "某一格如果只有 1 題，就不顯示對錯，避免從那一格推出那一題。" }),
-      bars,
-      el("h2", { text: "需再查" }),
-      el("p", { text: unsure.count + "／" + unsure.total + "（" + unsurePct + "%）。這些不加不減金幣，也不計入 Brier。" }),
-      el("h2", { text: "偏向" }),
-      el("p", { class: "bias", text: summary.bias ? summary.bias.label : "" }),
-      el("p", { text: summary.bias ? summary.bias.note : "" }),
-      el("h2", { text: "Brier 分數" }),
-      el("p", { class: "brier", text: brierText }),
-      el("p", { text: "這個分數越接近 0，表示你的信心和實際對錯越合拍。可計分的題少於 2 則時不顯示。" })
-    ];
-    if (reveal) {
-      main.push(el("h2", { text: "每一則" }));
-      main.push(list);
-    } else {
-      main.push(el("p", { class: "help", text: "每一題的對錯和說明，要等老師在教師頁按「公布解答」。這裡只看整體，不列出每一題。" }));
-    }
-    main.push(el("aside", { class: "coach" }, [
-      el("p", { class: "coach-name", text: "老編輯" }),
-      el("p", { class: "coach-line", text: dashCoach(summary) })
-    ]));
-    if (day2Ready) main.push(el("button", { class: "primary", type: "button", "data-act": "day-two", text: "進行第二天" }));
-    else if (session.day === 2) main.push(el("p", { text: "兩天的案件都結束了。這個座號不能再重答。" }));
-    else main.push(el("p", { text: "這一天已經結束，不能再重答。" }));
-    main.push(el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" }));
-    return el("div", { class: "shell", "data-screen": "dash" }, [topbar(), el("main", { class: "main" }, main)]);
-  }
-
-  function coinsLine(summary) {
-    if (!summary || summary.coinsState === "hidden") return "可計分的只有 1 題，暫不顯示金幣，避免從這一題推出對錯。";
-    const shown = summary.coinsShown == null ? session.startingCoins : summary.coinsShown;
-    return "金幣從 " + session.startingCoins + " 變成 " + shown + "。畫面最低顯示 0。";
-  }
-
-  function groupText(summary, levels) {
-    let correct = 0;
-    let total = 0;
-    levels.forEach(function (level) {
-      const bucket = summary.buckets && summary.buckets[level];
-      if (!bucket || bucket.state !== "show") return;
-      correct += bucket.correct;
-      total += bucket.total;
-    });
-    if (total < 2) return "題太少";
-    return Math.round(100 * correct / total) + "%";
-  }
-
-  function dashCoach(summary) {
-    const unsure = summary.unsure || { count: 0, total: 0 };
-    let slot = "close.dash.calibration";
-    if (unsure.total && unsure.count / unsure.total >= 0.5) slot = "close.dash.unsure_heavy";
-    else if (summary.bias && (summary.bias.code === "c1" || summary.bias.code === "c2")) slot = "close.dash.one_direction";
-    const line = fill(scripts.slots[slot].variants[0], {
-      hi_acc: groupText(summary, [3, 4]),
-      lo_acc: groupText(summary, [1, 2]),
-      dominant_judgment: summary.bias && summary.bias.code === "c1" ? "可信" : "不可信"
-    });
-    const checked = MDAChecker.check(line, { phase: "close", answer_revealed: true, student_input: "", clues_checked: [], planned_clues: [], stamina_left: 0 }, rules, null);
-    return checked.pass ? line : checked.fallback;
-  }
-
-  function resultItem(row) {
-    let mark = "你選了需再查";
-    let klass = "mark-hold";
-    if (row.judgment !== "c3") {
-      mark = row.correct ? "你的判斷答對了" : "你的判斷答錯了";
-      klass = row.correct ? "mark-hit" : "mark-miss";
-    }
-    return el("li", {}, [
-      el("p", { class: "fiction", text: "教學用虛構訊息" }),
-      el("p", { class: "claim", text: row.claim }),
-      el("p", {}, [el("span", { class: klass, text: mark })]),
-      el("p", { text: "最終：「" + MDALabels.judgmentLabel(row.judgment) + "」，" + row.confidence + " 枚" }),
-      row.explanation ? el("p", { text: row.explanation }) : null
+    const figure = el("figure", { class: "art" });
+    MDAArt.mountTown(figure, trustBand(session.trust));
+    figure.appendChild(el("figcaption", { text: trustWords(trustBand(session.trust)) }));
+    return el("div", { class: "shell", "data-screen": "chapter" }, [
+      topbar(),
+      el("main", { class: "main" }, [
+        el("h1", { text: "第 " + (session.chapter + 1) + " 章蓋章" }),
+        el("p", { class: "stars", text: (session.summary && session.summary.stars == null) ? "先不給星" : "★".repeat((session.summary && session.summary.stars) || 0) + "☆".repeat(3 - ((session.summary && session.summary.stars) || 0)) }),
+        el("p", { class: "title-name", text: session.summary ? session.summary.title : "" }),
+        el("p", { text: "有下注的稿在這裡揭曉。先壓著的稿先不揭曉。" }),
+        list,
+        figure,
+        el("p", { class: "help", text: "信任值：" + trustWords(trustBand(session.trust)) }),
+        el("button", { class: "primary", type: "button", "data-act": "next-chapter", text: "繼續" })
+      ])
     ]);
   }
 
-  function bar(pct) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 100 16");
-    svg.setAttribute("class", "bar-svg");
-    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    bg.setAttribute("class", "bar-bg"); bg.setAttribute("width", "100"); bg.setAttribute("height", "16");
-    const fg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    fg.setAttribute("class", "bar-fg"); fg.setAttribute("width", String(pct)); fg.setAttribute("height", "16");
-    svg.appendChild(bg); svg.appendChild(fg);
-    return svg;
+  function screenDay() {
+    const summary = session.summary || { stars: null, title: "還沒有稱號", coinsBand: "hidden" };
+    const stars = summary.stars == null ? "先不給星" : "★★★".slice(0, summary.stars) + "☆☆☆".slice(summary.stars);
+    const figure = el("figure", { class: "art" });
+    MDAArt.mountTown(figure, trustBand(session.trust));
+    figure.appendChild(el("figcaption", { text: trustWords(trustBand(session.trust)) }));
+    const main = [
+      el("h1", { text: "今天的報紙" }),
+      el("p", { class: "stars", text: stars }),
+      el("p", { class: "title-name", text: summary.title || "" }),
+      el("p", { text: summary.coinsBand === "hidden" ? "可計分的稿太少，先不說金幣。" : "金幣：" + summary.coinsBand + "。畫面不寫精確分數，也不顯示 Brier。" }),
+      figure,
+      el("p", { class: "help", text: summary.bias ? summary.bias.label : "" })
+    ];
+    if (day2Ready) main.push(el("button", { class: "primary", type: "button", "data-act": "day-two", text: "進行第二天" }));
+    else if (session.day === 2) main.push(el("p", { text: "兩天都結束了。這個座號不能重做。" }));
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" }));
+    return el("div", { class: "shell", "data-screen": "day" }, [topbar(), el("main", { class: "main" }, main)]);
   }
 
-  function pushRecord(finalJudgment, finalConfidence, reasonIds) {
+  function screenFinale() {
+    const list = el("ol", { class: "results" });
+    finaleRows.forEach(function (item) {
+      list.appendChild(el("li", {}, [
+        el("p", { class: "stamp is-still", text: item.truth ? "這則站得住" : "這則站不住" }),
+        el("p", { class: "claim", text: item.claim }),
+        el("p", { text: item.explanation || "" })
+      ]));
+    });
+    return el("div", { class: "shell", "data-screen": "finale" }, [
+      topbar(),
+      el("main", { class: "main" }, [
+        el("h1", { text: "大揭曉" }),
+        el("p", { text: finaleRows.length ? "老師已結束這一節。先前先壓著的稿在這裡。" : "老師已結束這一節。這一座沒有先壓著的稿。" }),
+        list,
+        el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" })
+      ])
+    ]);
+  }
+
+  function pushRecord(judgment, confidence) {
+    const item = currentItem();
     const draft = session.draft;
     session.records.push(MDASession.safeRecord({
-      itemId: currentItem().id,
-      claim: currentItem().message,
-      order: session.index,
-      clues: draft.plan.slice(),
-      firstJudgment: draft.firstJudgment,
-      firstConfidence: draft.firstConfidence,
-      finalJudgment: finalJudgment,
-      finalConfidence: finalConfidence,
-      reasons: reasonIds,
+      itemId: item.id,
+      claim: item.message,
+      order: session.itemIds.indexOf(item.id),
+      clues: Object.keys(draft.opened || {}),
+      firstJudgment: draft.pendingJudgment || judgment,
+      firstConfidence: confidence,
+      finalJudgment: judgment,
+      finalConfidence: confidence,
+      reasons: draft.reasons || [],
       editorTurns: draft.editorTurns,
       blockedCount: draft.blockedCount,
       pleading: draft.pleading,
@@ -693,271 +593,485 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       needsCareTerm: draft.needsCareTerm,
       needsCareTime: draft.needsCareTime
     }));
-    session.phase = "locked";
-    session.draft.stage = "locked";
+    delete session.parked[item.id];
   }
 
-  function markLive() {
-    sessionStorage.setItem("mda.live", "1");
-    sessionStorage.setItem("mda.who", session.classCode + "\n" + session.code);
+  function goNextOrChapter() {
+    if (chapterDone()) return "chapter";
+    const next = nextUnfinished();
+    if (next >= 0) {
+      session.step = next;
+      session.draft = freshDraft();
+      session.phase = "play";
+      return "play";
+    }
+    session.draft.stage = "cabinet";
+    session.phase = "play";
+    return "cabinet";
   }
 
-  async function enterCode(classRaw, raw) {
+  async function enterDesk(classRaw, seatRaw, passRaw) {
     const classCode = String(classRaw || "").trim();
-    const code = String(raw || "").trim();
+    const code = String(seatRaw || "").trim();
+    const pass = String(passRaw || "").trim();
     prefillClass = classCode;
     prefillCode = code;
     blockMessage = "";
-    if (!MDACodes.classOk(classCode) || !MDACodes.seatOk(code)) {
-      startError = "班級代號要 2 到 4 位數字，例如 501。座號只要 1 到 3 位數字，例如 7。不要填姓名。";
+    if (!MDACodes.classOk(classCode) || !MDACodes.seatOk(code) || !/^\d{2}$/.test(pass)) {
+      startError = "班級是 2 到 4 位數字，座號是 1 到 3 位數字，小暗號是兩位數字。";
+      render();
+      return;
+    }
+    const roster = MDARoster.read(MDAStore, config.storageKeys);
+    if (!MDARoster.has(roster, classCode, code)) {
+      startError = "這座號不在老師的名單裡。";
       session = null;
+      render();
+      return;
+    }
+    const known = await MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now(), verifyState);
+    if (!known) {
+      startError = "老師還沒開始這一節。";
+      session = null;
+      render();
+      return;
+    }
+    const attempt = await MDAAttempts.read(MDAStore, config.storageKeys, classCode, code, verifyState);
+    if (attempt && attempt.invalid) {
+      startError = "這個座號的紀錄對不上，請老師重設這個座號。";
+      session = null;
+      render();
+      return;
+    }
+    if ((attempt && attempt.periodId !== known.id) || (!attempt && await sawOtherPeriod(classCode, code, known.id))) {
+      startError = "這個座號已經做過。請老師按重設這個座號。";
+      session = null;
+      render();
+      return;
+    }
+    const book = await MDASeatPass.load(MDAStore, config.storageKeys, verifyState);
+    const issued = book ? MDASeatPass.codeFor(book, classCode, code) : "";
+    if (!book || !issued) {
+      startError = book ? "老師還沒發這個座號的小暗號。" : "老師發的小暗號對不上，請老師重發。";
+      session = null;
+      render();
+      return;
+    }
+    const period = known.status === "active" ? known : null;
+    const binding = classCode + "|" + code + "|" + known.id;
+    const mine = await sessionsFor(classCode, code, known.id);
+    const existing = pickSession(mine);
+    const chain = await MDAPassLock.longest(MDAStore, config.storageKeys, binding, existing && existing.passLock);
+    if (chain.length >= MDAPassLock.LIMIT) {
+      startError = "小暗號已鎖住。請老師解開。";
+      session = null;
+      showingFinale = false;
+      render();
+      return;
+    }
+    if (!period) {
+      if (known.status === "revoked") {
+        startError = "這一節已撤銷。";
+        session = null;
+        showingFinale = false;
+        render();
+        return;
+      }
+      if (!existing) {
+        startError = "這一節已經結束，不能再開始。";
+        session = null;
+        render();
+        return;
+      }
+      if (pass !== issued) {
+        await rejectPass(existing, binding);
+        return;
+      }
+      session = existing;
+      showingFinale = true;
+      finaleRows = await heldFinale(existing);
+      markLive(pass);
       render();
       return;
     }
     startError = "";
-    const mine = await sessionsFor(classCode, code);
-    const existing = pickSession(mine);
+    if (pass !== issued) {
+      await rejectPass(existing, binding);
+      return;
+    }
     if (existing) {
+      if (!(await passMatches(pass, existing))) {
+        existing.passSalt = hex(crypto.getRandomValues(new Uint8Array(8)));
+        existing.passHash = await digest(existing.passSalt + ":" + pass);
+        await writeSession(existing);
+      }
       session = existing;
-      day2Ready = Boolean(existing.day === 1 && existing.graded && !mine.some(function (item) { return item.day === 2; }));
-      markLive();
-      await resumeOpened();
-      await refreshReveal();
+      showingFinale = false;
+      day2Ready = Boolean(existing.day === 1 && existing.phase === "day" && !mine.some(function (item) { return item.day === 2 && item.periodId === period.id; }));
+      if (session.phase === "chapter") await hydratePlaced();
+      await rememberAttempt(attempt, classCode, code, period.id);
+      markLive(pass);
       render();
       return;
     }
-    if (leftover(classCode, code)) {
-      blockMessage = "這筆紀錄對不上，不能繼續作答，也不能結案。";
-      session = null;
+    if (leftover(classCode, code, period.id)) {
+      blockMessage = "這筆紀錄對不上，不能打開，也不能重做。";
       render();
       return;
     }
-    const seed = randomHex(8);
-    const drawn = await splitDays(messages(), seed);
+    const seed = classCode + "|" + period.id + "|" + code;
+    const drawn = await drawFor(seed);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
     session = {
-      version: 4, classCode: classCode, code: code, day: 1, sessionId: "s" + randomHex(4),
-      seed: seed, startedAt: new Date().toISOString(), closedAt: null, graded: false,
-      phase: "brief", index: 0, itemIds: drawn.day1.slice(), startingCoins: config.startingCoins,
-      records: [], draft: freshDraft(), summary: null
+      version: 5, classCode: classCode, code: code, periodId: period.id, passSalt: salt, passHash: await digest(salt + ":" + pass),
+      day: 1, sessionId: "s" + hex(crypto.getRandomValues(new Uint8Array(4))), seed: seed,
+      startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
+      chapter: 0, step: 0, itemIds: drawn.day1.slice(), staminaLeft: config.dayStamina,
+      trust: config.startingTrust, parked: {}, records: [], reveals: {}, draft: freshDraft(),
+      summary: null, pinEcho: null, passLock: []
     };
     day2Ready = false;
-    reveal = null;
-    markLive();
-    history.pushState({ mda: 1 }, "", location.pathname);
+    await rememberAttempt(attempt, classCode, code, period.id);
+    markLive(pass);
     await flushNow();
     render();
   }
 
-  function leftover(classCode, code) {
+  async function rememberAttempt(attempt, classCode, seat, periodId) {
+    if (attempt) return;
+    await MDAAttempts.write(MDAStore, config.storageKeys, {
+      classCode: classCode,
+      seat: seat,
+      periodId: periodId,
+      startedAt: new Date().toISOString()
+    }, signState);
+  }
+
+  async function sawOtherPeriod(classCode, seat, periodId) {
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    const list = history.slice();
+    if (current) list.push(current);
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || item.classCode !== classCode || item.code !== seat || item.periodId === periodId) continue;
+      if (await verifyState(MDASession.canon(item), item.mac)) return true;
+    }
+    return false;
+  }
+
+  function daysFromDeal(seed) {
+    const dealt = MDADeal.dealSeat(messages(), seed, (config.messagesPerDay || 6) * 2);
+    return { day1: dealt.day1 || [], day2: dealt.day2 || [] };
+  }
+
+  async function drawFor(seed) {
+    if (messages().length === 12) return splitDays(messages(), seed);
+    return daysFromDeal(seed);
+  }
+
+  async function writeSession(item) {
+    item.mac = await signState(MDASession.canon(item));
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    const idx = history.findIndex(function (row) { return row && row.sessionId === item.sessionId; });
+    if (idx >= 0) history[idx] = item;
+    else history.push(item);
+    MDAStore.writeJson(config.storageKeys.history, history);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    if (current && current.sessionId === item.sessionId) MDAStore.writeJson(config.storageKeys.current, item);
+  }
+
+  async function heldFinale(item) {
+    const rows = [];
+    const records = item.records || [];
+    for (let i = 0; i < records.length; i += 1) {
+      const record = records[i];
+      if (!record || record.finalJudgment !== "c3") continue;
+      const message = messages().find(function (row) { return row.id === record.itemId; });
+      if (!message) continue;
+      const answer = await openField(message.sealed.answer, message.id, "answer");
+      rows.push({ claim: record.claim || message.message, explanation: answer.credible_reason || "", truth: Boolean(answer.truth) });
+    }
+    return rows;
+  }
+
+  function leftover(classCode, code, periodId) {
     const history = MDAStore.readJson(config.storageKeys.history, []);
     const current = MDAStore.readJson(config.storageKeys.current, null);
     const list = history.slice();
     if (current) list.push(current);
     return list.some(function (item) {
-      return item && item.classCode === classCode && item.code === code;
+      return item && item.classCode === classCode && item.code === code && item.periodId === periodId;
     });
   }
 
+  function markLive(pass) {
+    livePass = String(pass || "");
+    sessionStorage.removeItem("mda.live");
+    sessionStorage.removeItem("mda.who");
+    sessionStorage.setItem("mda.seat", session.classCode + "\n" + session.code);
+  }
+
+  async function rejectPass(existing, binding) {
+    const next = await MDAPassLock.noteFail(MDAStore, config.storageKeys, binding, existing && existing.passLock);
+    if (existing) {
+      existing.passLock = next;
+      await writeSession(existing);
+    }
+    startError = next.length >= MDAPassLock.LIMIT ? "小暗號已鎖住。請老師解開。" : "小暗號不對。再錯 " + (MDAPassLock.LIMIT - next.length) + " 次會鎖住。";
+    session = null;
+    showingFinale = false;
+    render();
+  }
+
+  async function hydratePlaced() {
+    liveChapter = [];
+    const block = session.reveals[String(session.chapter)] || { placed: [] };
+    const ids = block.placed || [];
+    for (let i = 0; i < ids.length; i += 1) {
+      const record = recordFor(ids[i]);
+      const message = messages().find(function (row) { return row.id === ids[i]; });
+      if (!record || !message || record.finalJudgment === "c3") continue;
+      const answer = await openField(message.sealed.answer, message.id, "answer");
+      liveChapter.push({
+        itemId: ids[i],
+        claim: record.claim,
+        judgment: record.finalJudgment,
+        confidence: record.finalConfidence,
+        correct: (record.finalJudgment === "c1") === Boolean(answer.truth),
+        explanation: answer.credible_reason || ""
+      });
+    }
+  }
+
   async function beginDayTwo() {
-    if (!session || !session.graded || session.day !== 1) return;
-    const mine = await sessionsFor(session.classCode, session.code);
+    if (!session || session.day !== 1 || session.phase !== "day") return;
+    const period = await MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now(), verifyState);
+    if (!period || period.id !== session.periodId) return;
+    const mine = await sessionsFor(session.classCode, session.code, period.id);
     if (mine.some(function (item) { return item.day === 2; })) return;
-    const day1 = mine.find(function (item) { return item.day === 1 && item.graded; });
-    if (!day1) return;
-    const drawn = await splitDays(messages(), day1.seed);
+    const day1 = mine.find(function (item) { return item.day === 1; }) || session;
+    const drawn = await drawFor(day1.seed);
+    const pass = livePass;
     session = {
-      version: 4, classCode: day1.classCode, code: day1.code, day: 2, sessionId: "s" + randomHex(4),
-      seed: day1.seed, startedAt: new Date().toISOString(), closedAt: null, graded: false,
-      phase: "brief", index: 0, itemIds: drawn.day2.slice(), startingCoins: config.startingCoins,
-      records: [], draft: freshDraft(), summary: null
+      version: 5, classCode: day1.classCode, code: day1.code, periodId: day1.periodId, passSalt: day1.passSalt, passHash: day1.passHash,
+      day: 2, sessionId: "s" + hex(crypto.getRandomValues(new Uint8Array(4))), seed: day1.seed,
+      startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
+      chapter: 0, step: 0, itemIds: drawn.day2.slice(), staminaLeft: config.dayStamina,
+      trust: day1.trust, parked: {}, records: [], reveals: {}, draft: freshDraft(), summary: null, pinEcho: day1.pinEcho, passLock: day1.passLock || []
     };
     day2Ready = false;
-    reveal = null;
-    markLive();
+    markLive(pass);
     await flushNow();
     render();
   }
 
   function handoff() {
+    livePass = "";
+    liveChapter = [];
+    showingFinale = false;
+    finaleRows = [];
     sessionStorage.removeItem("mda.live");
     sessionStorage.removeItem("mda.who");
+    sessionStorage.removeItem("mda.seat");
     session = null;
-    reveal = null;
-    day2Ready = false;
     prefillClass = "";
     prefillCode = "";
     startError = "";
     blockMessage = "";
+    day2Ready = false;
     render();
+  }
+
+  async function openClue(clueId) {
+    const draft = session.draft;
+    if (!MDALabels.CLUES.some(function (clue) { return clue.id === clueId; })) return;
+    if (draft.opened[clueId] || draft.pendingClue) return;
+    if (Object.keys(draft.opened).length >= config.maxCluesPerMessage) return;
+    if (session.staminaLeft <= 0) { draft.message = "今天的查證點數用完了。"; return; }
+    const item = currentItem();
+    if (!item || !item.sealed || !item.sealed.clues || !item.sealed.clues[clueId]) return;
+    draft.pendingClue = clueId;
+    session.staminaLeft -= 1;
+    let text = "";
+    try {
+      text = await openField(item.sealed.clues[clueId], item.id, "clue." + clueId);
+    } finally {
+      draft.pendingClue = "";
+    }
+    if (typeof text !== "string" || !text) {
+      session.staminaLeft += 1;
+      return;
+    }
+    draft.opened[clueId] = text;
+  }
+
+  function saveCurrentDraft() {
+    const item = currentItem();
+    if (!item || recordFor(item.id)) return;
+    const draft = session.draft || {};
+    session.parked[item.id] = {
+      opened: draft.opened || {},
+      pendingJudgment: draft.pendingJudgment || null,
+      placement: draft.placement || null
+    };
+  }
+
+  function markUnfinishedAsHeld() {
+    idsOfChapter().forEach(function (id) {
+      if (recordFor(id)) return;
+      const item = messages().find(function (row) { return row.id === id; });
+      const parked = session.parked[id] || {};
+      const opened = parked.opened || (currentItem() && currentItem().id === id ? (session.draft.opened || {}) : {});
+      session.records.push(MDASession.safeRecord({
+        itemId: id,
+        claim: item ? item.message : "",
+        order: session.itemIds.indexOf(id),
+        clues: Object.keys(opened),
+        firstJudgment: "c3",
+        firstConfidence: 0,
+        finalJudgment: "c3",
+        finalConfidence: 0,
+        reasons: []
+      }));
+      delete session.parked[id];
+    });
+  }
+
+  async function submit(judgment, confidence) {
+    if (grading) return;
+    const item = currentItem();
+    if (!item || recordFor(item.id)) return;
+    grading = true;
+    session.draft.stage = "grading";
+    pushRecord(judgment, confidence);
+    try {
+      const next = goNextOrChapter();
+      if (next === "chapter") await finishChapter();
+    } finally {
+      grading = false;
+    }
+  }
+
+  async function endChapter() {
+    if (grading || !session || session.phase !== "play") return;
+    grading = true;
+    session.draft.stage = "grading";
+    try {
+      markUnfinishedAsHeld();
+      await finishChapter();
+    } finally {
+      grading = false;
+    }
   }
 
   function sendNote() {
     const box = document.getElementById("note-box");
     const text = box ? box.value : "";
     const draft = session.draft;
-    if (!String(text).trim()) {
-      draft.message = "可以不寫。";
-      return;
-    }
+    if (!String(text).trim()) { draft.message = "可以不寫。"; return; }
     if (MDAPii.kind(text)) {
-      draft.noteMode = "";
-      draft.message = "這句好像有姓名或電話。請不要輸入真名或電話，這句不會被保存。";
+      draft.message = "這句好像有姓名或電話。請不要輸入，這句不會被保存。";
       return;
     }
     const care = MDAHelp.match(text, helpBook);
-    const signal = MDAChecker.classifyInput(text, rules);
     if (care.needs_care) {
       draft.needsCare = true;
       draft.needsCareCategory = care.needs_care_category;
       draft.needsCareLevel = care.needs_care_level;
       draft.needsCareTerm = care.needs_care_term;
       draft.needsCareTime = new Date().toISOString();
-      draft.noteMode = "care";
-      draft.carePrompt = care.prompt;
-      draft.message = "";
-    } else if (signal === "ask_truth" || signal === "authority_claim" || signal === "distress" || signal === "safety") {
-      draft.noteMode = signal === "safety" ? "care" : signal;
-      if (signal === "safety") draft.carePrompt = rules.fallback.safety;
-      if (signal === "distress") draft.frustration = true;
-      draft.message = "";
-    } else draft.message = "老編輯收到了。這句不會被留下。";
-    if (signal === "ask_truth" || text.indexOf("拜託") !== -1) draft.pleading += 1;
-    if (signal === "distress") draft.frustration = true;
-  }
-
-  async function closeCase() {
-    if (!session || session.graded) return;
-    const macOk = await verifyState(MDASession.canon(session), session.mac);
-    if (!macOk) {
-      blockMessage = "這筆紀錄對不上，不能繼續作答，也不能結案。";
-      session = null;
-      reveal = null;
-      render();
+      draft.message = care.prompt;
       return;
     }
-    if (MDASession.validateClose(session, config.messagesPerDay)) return;
-    const packed = await MDAGrade.details(session, messages(), openField, config);
-    const scoreRows = packed.rows.map(function (row) {
-      return { judgment: row.judgment, confidence: row.confidence, correct: row.correct };
-    });
-    session.summary = MDAScore.studentSummary(scoreRows, config, packed.actual);
-    session.records = session.records.map(function (record) { return MDASession.safeRecord(record); });
-    session.graded = true;
-    session.closedAt = new Date().toISOString();
-    session.phase = "dash";
-    session.draft = freshDraft();
-    session.draft.stage = "locked";
-    day2Ready = session.day === 1;
-    await flushNow();
-    await refreshReveal();
-    render();
-  }
-
-  function randomHex(size) {
-    const bytes = new Uint8Array(size);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-  }
-
-  function canPlan() {
-    return session && !session.graded && session.draft && session.draft.stage === "plan";
+    draft.message = "老編輯收到了。這句不會被留下。";
   }
 
   async function onAct(act, arg) {
+    if (act === "toggle-sound") {
+      const next = !MDASound.isMuted();
+      MDASound.setMuted(next);
+      MDAStore.writeJson(config.storageKeys.sound, next ? "off" : "on");
+      render();
+      return;
+    }
     if (act === "handoff") { handoff(); return; }
-    if (!session) return;
+    if (!session || grading) return;
+    const periodNow = await MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now(), verifyState);
+    if (!periodNow || periodNow.id !== session.periodId) {
+      blockMessage = "這一節已經結束，不能再繼續。";
+      session = null;
+      render();
+      return;
+    }
     const draft = session.draft;
     if (act === "ready") {
-      if (session.phase !== "brief" || session.graded) return;
-      session.phase = "read";
-      draft.stage = "read";
-    } else if (act === "day-two") { await beginDayTwo(); return; }
-    else if (act === "read-done") {
-      if (draft.stage !== "read" || session.graded) return;
-      session.phase = "bet";
-      draft.stage = "bet";
-    } else if (act === "add") {
-      if (!canPlan() || !CLUE_IDS[arg] || draft.plan.indexOf(arg) !== -1 || draft.plan.length >= config.stamina) return;
-      draft.plan.push(arg);
-    } else if (act === "remove") {
-      const index = Number(arg);
-      if (!canPlan() || !Number.isInteger(index) || index < 0 || index >= draft.plan.length) return;
-      draft.plan.splice(index, 1);
-    } else if (act === "confirm-plan") {
-      if (!canPlan() || draft.plan.length > config.stamina) return;
-      if (!draft.plan.length) { draft.stage = "reflect"; session.phase = "reflect"; }
-      else {
-        draft.cursor = 0;
-        session.phase = "verify";
-        draft.stage = "verify";
-        await openClue(currentItem(), draft.plan[0]);
+      if (session.phase !== "brief") return;
+      session.phase = "play";
+      draft.stage = "desk";
+    } else if (act === "open-clue") {
+      if (session.phase !== "play" || draft.stage === "cabinet" || draft.stage === "place") return;
+      await openClue(arg);
+    } else if (act === "judge") {
+      if (session.phase !== "play" || draft.stage === "cabinet" || draft.stage === "place") return;
+      if (arg === "c3") { await submit("c3", 0); }
+      else if (arg === "c1" || arg === "c2") { draft.pendingJudgment = arg; draft.stage = "place"; }
+      else return;
+    } else if (act === "place") {
+      if (draft.stage !== "place") return;
+      const level = Number(arg);
+      if (!(level >= 1 && level <= 4)) return;
+      draft.placement = level;
+      await submit(draft.pendingJudgment, level);
+    } else if (act === "park") {
+      if (session.phase !== "play") return;
+      const item = currentItem();
+      if (!item || recordFor(item.id)) return;
+      session.parked[item.id] = { opened: draft.opened, pendingJudgment: draft.pendingJudgment, placement: draft.placement };
+      const next = nextUnfinished();
+      if (next >= 0 && session.itemIds[next] !== item.id) {
+        session.step = next;
+        session.draft = freshDraft();
+      } else draft.stage = "cabinet";
+    } else if (act === "show-cabinet") {
+      draft.stage = "cabinet";
+    } else if (act === "close-cabinet") {
+      draft.stage = recordFor(session.itemIds[session.step]) ? "cabinet" : "desk";
+      if (draft.stage === "cabinet") {
+        const next = nextUnfinished();
+        if (next >= 0) { session.step = next; session.draft = freshDraft(); }
       }
-    } else if (act === "next-clue") {
-      if (draft.stage !== "verify" || session.graded || draft.plan.length > config.stamina) return;
-      if (draft.cursor < draft.plan.length - 1 && draft.cursor + 1 < config.stamina) {
-        draft.cursor += 1;
-        await openClue(currentItem(), draft.plan[draft.cursor]);
-      } else {
-        session.phase = "reflect";
-        draft.stage = "reflect";
-      }
-    } else if (act === "pick-judge") {
-      if (draft.stage !== "bet" && draft.stage !== "revise") return;
-      if (["c1", "c2", "c3"].indexOf(arg) === -1) return;
-      draft.pendingJudgment = arg;
-    } else if (act === "pick-coin") {
-      if (draft.stage !== "bet" && draft.stage !== "revise") return;
-      const coin = Number(arg);
-      if (!(coin >= 1 && coin <= 4)) return;
-      draft.pendingConfidence = coin;
-    } else if (act === "save-first") {
-      if (draft.stage !== "bet") return;
-      if (!draft.pendingJudgment || !draft.pendingConfidence) draft.message = "請先選判斷，再選要押幾枚。";
-      else {
-        draft.firstJudgment = draft.pendingJudgment;
-        draft.firstConfidence = draft.pendingConfidence;
-        draft.stage = "plan";
-        session.phase = "plan";
-        draft.message = "";
-      }
-    } else if (act === "to-review") {
-      if (draft.stage !== "reflect") return;
-      session.phase = "review";
-      draft.stage = "review";
-    } else if (act === "keep") {
-      if (draft.stage !== "review" || !draft.firstJudgment) return;
-      pushRecord(draft.firstJudgment, draft.firstConfidence, []);
-    } else if (act === "go-revise") {
-      if (draft.stage !== "review") return;
-      draft.stage = "revise";
-      session.phase = "revise";
-      draft.pendingJudgment = draft.firstJudgment;
-      draft.pendingConfidence = draft.firstConfidence;
-      draft.reasons = [];
-    } else if (act === "back-review") {
-      if (draft.stage !== "revise") return;
-      draft.stage = "review";
-      session.phase = "review";
-    } else if (act === "save-final") {
-      if (draft.stage !== "revise") return;
-      if (!draft.reasons.length) draft.message = "請至少選一個修改原因。";
-      else if (draft.pendingJudgment === draft.firstJudgment && draft.pendingConfidence === draft.firstConfidence) draft.message = "這和初步判斷一樣。";
-      else { pushRecord(draft.pendingJudgment, draft.pendingConfidence, draft.reasons.slice()); }
-    } else if (act === "next-item") {
-      if (session.phase !== "locked" || session.graded) return;
-      if (session.records.length !== session.index + 1) return;
-      if (session.index + 1 >= session.itemIds.length) return;
-      session.index += 1;
+    } else if (act === "resume-park") {
+      const parked = session.parked[arg];
+      if (!parked) return;
+      const current = currentItem();
+      if (current && current.id !== arg && !recordFor(current.id)) saveCurrentDraft();
+      session.step = session.itemIds.indexOf(arg);
       session.draft = freshDraft();
-      session.phase = "read";
-    } else if (act === "close-case") { await closeCase(); return; }
-    else if (act === "send-note") {
-      if (session.graded || session.phase === "brief" || session.phase === "dash") return;
-      sendNote();
-    } else if (act === "ack-note") {
-      draft.noteMode = "";
-      draft.carePrompt = "";
-    } else return;
+      session.draft.stage = "desk";
+      session.draft.opened = parked.opened || {};
+      session.draft.pendingJudgment = parked.pendingJudgment || null;
+      session.draft.placement = parked.placement || null;
+      delete session.parked[arg];
+    } else if (act === "end-chapter") {
+      await endChapter();
+    } else if (act === "next-chapter") {
+      if (session.phase !== "chapter") return;
+      const last = (session.chapter + 1) * config.chapterSize >= session.itemIds.length;
+      if (last) {
+        session.phase = "day";
+        session.graded = true;
+        session.closedAt = new Date().toISOString();
+        day2Ready = session.day === 1;
+      } else {
+        session.chapter += 1;
+        session.step = session.chapter * config.chapterSize;
+        session.phase = "play";
+        session.draft = freshDraft();
+      }
+    } else if (act === "day-two") { await beginDayTwo(); return; }
+    else if (act === "send-note") { sendNote(); }
+    else return;
     await flushNow();
     render();
   }
@@ -970,22 +1084,11 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   app.addEventListener("submit", function (event) {
     if (!event.target || event.target.id !== "start-form") return;
     event.preventDefault();
-    enterCode(event.target.querySelector("#class-code").value, event.target.querySelector("#seat-code").value);
-  });
-  app.addEventListener("change", function (event) {
-    const input = event.target;
-    if (!session || !input || input.name !== "reason") return;
-    const set = new Set(session.draft.reasons);
-    if (input.checked) set.add(input.value); else set.delete(input.value);
-    session.draft.reasons = reasons.options.map(function (option) { return option.id; }).filter(function (id) { return set.has(id); });
-    flushNow();
+    const form = event.target;
+    enterDesk(form.querySelector("#class-code").value, form.querySelector("#seat-code").value, form.querySelector("#pass-code").value);
   });
   window.addEventListener("popstate", function () {
-    if (session && !session.graded && session.phase && session.phase !== "brief") history.pushState({ mda: 1 }, "", location.pathname);
-    render();
-  });
-  window.addEventListener("hashchange", function () {
-    history.replaceState({ mda: 1 }, "", location.pathname);
+    if (session && session.phase === "play") history.pushState({ mda: 1 }, "", location.pathname);
     render();
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
