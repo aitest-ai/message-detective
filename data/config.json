@@ -27,6 +27,8 @@
     "sound": "mda.sound.v3",
     "roster": "mda.roster.v3",
     "periods": "mda.periods.v3",
-    "passLock": "mda.passlock.v3"
+    "passLock": "mda.passlock.v3",
+    "seatPass": "mda.seatpass.v3",
+    "attempts": "mda.attempts.v3"
   }
 }

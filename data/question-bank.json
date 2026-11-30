@@ -17,7 +17,6 @@
     },
     "stamina_per_message": 3,
     "official_domain": "qinghe-town.example",
-    "daily_draw": "每日隨機 2–4 則真，兩天合計 6 真 6 假；算法見 handoff-for-prototype-engineer-v2.md 與 draw_days.py",
     "sender_types": [
       "家人親戚",
       "同學朋友",

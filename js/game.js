@@ -19,6 +19,8 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   const MDAPeriod = globalThis.MDAPeriod;
   const MDARoster = globalThis.MDARoster;
   const MDAPassLock = globalThis.MDAPassLock;
+  const MDASeatPass = globalThis.MDASeatPass;
+  const MDAAttempts = globalThis.MDAAttempts;
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -338,7 +340,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("p", { class: "help", text: "1 到 3 位數字。不要填姓名。" }),
         el("label", { for: "pass-code", text: "小暗號" }),
         el("input", { id: "pass-code", class: "text-input", type: "password", inputmode: "numeric", maxlength: "2", autocomplete: "off" }),
-        el("p", { class: "help", text: "座號要在老師事先建好的名單裡。小暗號是兩位數字。錯 5 次會鎖住，要老師解開。重新整理或離開一下，要再輸入。" }),
+        el("p", { class: "help", text: "座號要在老師的名單裡。小暗號由老師發放，不能自己設。錯 5 次會鎖住。重新整理或離開一下，要再輸入。" }),
         startError ? el("p", { class: "alert", role: "alert", text: startError }) : null,
         blockMessage ? el("p", { class: "alert", text: blockMessage }) : null,
         el("button", { class: "primary", type: "submit", text: "進入編輯部" })
@@ -627,9 +629,30 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       render();
       return;
     }
-    const known = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const known = await MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now(), verifyState);
     if (!known) {
       startError = "老師還沒開始這一節。";
+      session = null;
+      render();
+      return;
+    }
+    const attempt = await MDAAttempts.read(MDAStore, config.storageKeys, classCode, code, verifyState);
+    if (attempt && attempt.invalid) {
+      startError = "這個座號的紀錄對不上，請老師重設這個座號。";
+      session = null;
+      render();
+      return;
+    }
+    if ((attempt && attempt.periodId !== known.id) || (!attempt && await sawOtherPeriod(classCode, code, known.id))) {
+      startError = "這個座號已經做過。請老師按重設這個座號。";
+      session = null;
+      render();
+      return;
+    }
+    const book = await MDASeatPass.load(MDAStore, config.storageKeys, verifyState);
+    const issued = book ? MDASeatPass.codeFor(book, classCode, code) : "";
+    if (!book || !issued) {
+      startError = book ? "老師還沒發這個座號的小暗號。" : "老師發的小暗號對不上，請老師重發。";
       session = null;
       render();
       return;
@@ -660,7 +683,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         render();
         return;
       }
-      if (!(await passMatches(pass, existing))) {
+      if (pass !== issued) {
         await rejectPass(existing, binding);
         return;
       }
@@ -672,15 +695,21 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       return;
     }
     startError = "";
+    if (pass !== issued) {
+      await rejectPass(existing, binding);
+      return;
+    }
     if (existing) {
       if (!(await passMatches(pass, existing))) {
-        await rejectPass(existing, binding);
-        return;
+        existing.passSalt = hex(crypto.getRandomValues(new Uint8Array(8)));
+        existing.passHash = await digest(existing.passSalt + ":" + pass);
+        await writeSession(existing);
       }
       session = existing;
       showingFinale = false;
       day2Ready = Boolean(existing.day === 1 && existing.phase === "day" && !mine.some(function (item) { return item.day === 2 && item.periodId === period.id; }));
       if (session.phase === "chapter") await hydratePlaced();
+      await rememberAttempt(attempt, classCode, code, period.id);
       markLive(pass);
       render();
       return;
@@ -702,9 +731,33 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       summary: null, pinEcho: null, passLock: []
     };
     day2Ready = false;
+    await rememberAttempt(attempt, classCode, code, period.id);
     markLive(pass);
     await flushNow();
     render();
+  }
+
+  async function rememberAttempt(attempt, classCode, seat, periodId) {
+    if (attempt) return;
+    await MDAAttempts.write(MDAStore, config.storageKeys, {
+      classCode: classCode,
+      seat: seat,
+      periodId: periodId,
+      startedAt: new Date().toISOString()
+    }, signState);
+  }
+
+  async function sawOtherPeriod(classCode, seat, periodId) {
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    const list = history.slice();
+    if (current) list.push(current);
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (!item || item.classCode !== classCode || item.code !== seat || item.periodId === periodId) continue;
+      if (await verifyState(MDASession.canon(item), item.mac)) return true;
+    }
+    return false;
   }
 
   function daysFromDeal(seed) {
@@ -760,9 +813,11 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   }
 
   async function rejectPass(existing, binding) {
-    const next = await MDAPassLock.noteFail(MDAStore, config.storageKeys, binding, existing.passLock);
-    existing.passLock = next;
-    await writeSession(existing);
+    const next = await MDAPassLock.noteFail(MDAStore, config.storageKeys, binding, existing && existing.passLock);
+    if (existing) {
+      existing.passLock = next;
+      await writeSession(existing);
+    }
     startError = next.length >= MDAPassLock.LIMIT ? "小暗號已鎖住。請老師解開。" : "小暗號不對。再錯 " + (MDAPassLock.LIMIT - next.length) + " 次會鎖住。";
     session = null;
     showingFinale = false;
@@ -791,7 +846,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
 
   async function beginDayTwo() {
     if (!session || session.day !== 1 || session.phase !== "day") return;
-    const period = MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now());
+    const period = await MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now(), verifyState);
     if (!period || period.id !== session.periodId) return;
     const mine = await sessionsFor(session.classCode, session.code, period.id);
     if (mine.some(function (item) { return item.day === 2; })) return;
@@ -942,7 +997,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     }
     if (act === "handoff") { handoff(); return; }
     if (!session || grading) return;
-    const periodNow = MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now());
+    const periodNow = await MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now(), verifyState);
     if (!periodNow || periodNow.id !== session.periodId) {
       blockMessage = "這一節已經結束，不能再繼續。";
       session = null;

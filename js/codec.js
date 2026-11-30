@@ -143,13 +143,15 @@ export async function splitDays(messages, seedText) {
     else falses.push(item.id);
     if (teacher.difficulty === HARD) hardIds.push(item.id);
   }
-  if (trues.length !== 6 || falses.length !== 6) throw new Error("bank-balance");
+  const half = messages.length / 2;
+  if (trues.length !== half || falses.length !== half) throw new Error("draw");
   const rand = mulberry32(hashSeed(seedText));
   let day1 = [];
   let day2 = [];
   const trueSet = new Set(trues);
+  const low = messages.length / half;
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const trueCount = 2 + Math.floor(rand() * 3);
+    const trueCount = low + Math.floor(rand() * (low + 1));
     const t = shuffle(trues, rand);
     const f = shuffle(falses, rand);
     day1 = shuffle(t.slice(0, trueCount).concat(f.slice(0, 6 - trueCount)), rand);

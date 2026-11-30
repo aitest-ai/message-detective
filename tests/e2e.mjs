@@ -81,19 +81,27 @@ async function main() {
     await page.click('[data-act="add-seat"]');
     await sleep(150);
   }
+  const codes = {};
+  for (const seat of ["7", "8", "9"]) {
+    await page.click('[data-act="issue-code"][data-arg="' + seat + '"]');
+    await sleep(200);
+    codes[seat] = await page.$eval('[data-seat="' + seat + '"]', (node) => node.getAttribute("data-code"));
+    if (!/^\d{2}$/.test(codes[seat] || "")) fail("座號 " + seat + " 沒有老師發的小暗號");
+  }
   await page.click('[data-act="start-period"]');
   await page.waitForFunction(() => document.body.innerText.includes("這一節進行中"));
+  await shot(page, "v31-phone-codes-375x667");
   await shot(page, "v3-phone-roster-session-375x667");
 
   await page.goto(base + "/", { waitUntil: "networkidle0" });
   await setField(page, "#class-code", "501");
   await setField(page, "#seat-code", "99");
-  await setField(page, "#pass-code", "42");
+  await setField(page, "#pass-code", codes["7"]);
   await page.click('button[type="submit"]');
   await sleep(300);
   if (!(await page.evaluate(() => document.body.innerText)).includes("不在老師的名單")) fail("名單外的座號應被拒絕");
 
-  await enter(page, "7", "42");
+  await enter(page, "7", codes["7"]);
   await page.click('[data-act="park"]');
   await page.click('[data-act="park"]');
   await page.click('[data-act="park"]');
@@ -120,7 +128,7 @@ async function main() {
   await page.goto(base + "/", { waitUntil: "networkidle0" });
   await setField(page, "#class-code", "501");
   await setField(page, "#seat-code", "7");
-  await setField(page, "#pass-code", "42");
+  await setField(page, "#pass-code", codes["7"]);
   await page.click('button[type="submit"]');
   await sleep(300);
   const endedText = await page.evaluate(() => document.body.innerText);
@@ -136,12 +144,12 @@ async function main() {
   await page.waitForFunction(() => document.body.innerText.includes("這一節進行中"));
 
   await page.setViewport({ width: 768, height: 1024 });
-  await enter(page, "8", "42");
+  await enter(page, "8", codes["8"]);
   await finishChapter(page);
   await shot(page, "v3-tablet-portrait-chapter-768x1024");
 
   await page.setViewport({ width: 1024, height: 768 });
-  await enter(page, "9", "42");
+  await enter(page, "9", codes["9"]);
   await finishChapter(page);
   await shot(page, "v3-tablet-landscape-chapter-1024x768");
 

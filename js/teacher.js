@@ -13,6 +13,10 @@ import { openField, signState, verifyState } from "./codec.js";
   const MDAPeriod = globalThis.MDAPeriod;
   const MDARoster = globalThis.MDARoster;
   const MDAPassLock = globalThis.MDAPassLock;
+  const MDASeatPass = globalThis.MDASeatPass;
+  const MDAAttempts = globalThis.MDAAttempts;
+  let periodView = null;
+  let passBook = {};
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -159,6 +163,10 @@ import { openField, signState, verifyState } from "./codec.js";
   }
 
   async function mainBox() {
+    periodView = await MDAPeriod.get(MDAStore, config.storageKeys, rosterClass, Date.now(), verifyState);
+    const loaded = await MDASeatPass.load(MDAStore, config.storageKeys, verifyState);
+    passBook = loaded || {};
+    if (loaded === null) notice = "小暗號簽章對不上。請重新發放。";
     const sessions = await validSessions();
     const stats = await buildStats(sessions);
     const deviceRows = MDACsv.sessionsToRows(sessions, reasons.options, { published: true, stats: stats });
@@ -210,19 +218,21 @@ import { openField, signState, verifyState } from "./codec.js";
   function classPanel() {
     const roster = MDARoster.read(MDAStore, config.storageKeys);
     const seats = MDARoster.list(roster, rosterClass);
-    const period = MDAPeriod.get(MDAStore, config.storageKeys, rosterClass, Date.now());
+    const period = periodView;
     const live = period && period.status === "active";
     const seatList = el("ul", { class: "read", id: "roster-list" });
     seats.forEach(function (seat) {
-      seatList.appendChild(el("li", {}, [
-        el("span", { text: "座號 " + seat }),
-        el("button", { class: "ghost", type: "button", "data-act": "remove-seat", "data-arg": seat, text: "移除" }),
+      const issued = MDASeatPass.codeFor(passBook, rosterClass, seat);
+      seatList.appendChild(el("li", { "data-seat": seat, "data-code": issued }, [
+        el("span", { text: issued ? "座號 " + seat + "　小暗號 " + issued : "座號 " + seat + "　尚未發放" }),
+        el("button", { class: "primary", type: "button", "data-act": "issue-code", "data-arg": seat, text: issued ? "重發" : "發小暗號" }),
+        el("button", { class: "ghost", type: "button", "data-act": "reset-seat", "data-arg": seat, text: "重設這個座號" }),
         el("button", { class: "ghost", type: "button", "data-act": "release-seat", "data-arg": seat, text: "放開" }),
         el("button", { class: "ghost", type: "button", "data-act": "unlock-pass", "data-arg": seat, text: "解開小暗號" })
       ]));
     });
     let status = "這一節還沒開始。";
-    if (live) status = "這一節進行中，最晚 " + period.endsAt.slice(11, 16) + "（UTC）自動結束。";
+    if (live) status = "這一節進行中，最晚 " + MDAPeriod.taipeiTime(period.endsAt) + "（台北時間）自動結束。";
     else if (period && period.status === "ended") status = "這一節已結束。";
     else if (period && period.status === "revoked") status = "這一節已撤銷。";
     return el("section", { id: "class-setup" }, [
@@ -467,7 +477,7 @@ import { openField, signState, verifyState } from "./codec.js";
     render();
   }
 
-  function startPeriod() {
+  async function startPeriod() {
     if (mode !== "ready") return;
     const classCode = currentRosterClass();
     const seats = MDARoster.list(MDARoster.read(MDAStore, config.storageKeys), classCode);
@@ -477,7 +487,7 @@ import { openField, signState, verifyState } from "./codec.js";
       return;
     }
     const bytes = crypto.getRandomValues(new Uint8Array(4));
-    MDAPeriod.start(MDAStore, config.storageKeys, classCode, Date.now(), "p" + hex(bytes));
+    await MDAPeriod.start(MDAStore, config.storageKeys, classCode, Date.now(), "p" + hex(bytes), signState);
     classFinaleRows = [];
     notice = "這一節已開始，最多兩小時。";
     render();
@@ -492,7 +502,7 @@ import { openField, signState, verifyState } from "./codec.js";
   async function releaseSeat(seat) {
     if (mode !== "ready") return;
     const classCode = currentRosterClass();
-    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const period = await MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now(), verifyState);
     const periodId = period ? period.id : "";
     MDAPassLock.clear(MDAStore, config.storageKeys, classCode + "|" + seat + "|" + periodId);
     const history = MDAStore.readJson(config.storageKeys.history, []).filter(function (item) {
@@ -510,7 +520,7 @@ import { openField, signState, verifyState } from "./codec.js";
   async function unlockPass(seat) {
     if (mode !== "ready") return;
     const classCode = currentRosterClass();
-    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const period = await MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now(), verifyState);
     const periodId = period ? period.id : "";
     const binding = classCode + "|" + seat + "|" + periodId;
     MDAPassLock.clear(MDAStore, config.storageKeys, binding);
@@ -538,7 +548,7 @@ import { openField, signState, verifyState } from "./codec.js";
   async function showClassFinale() {
     if (mode !== "ready") return;
     const classCode = currentRosterClass();
-    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const period = await MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now(), verifyState);
     if (!period || period.status !== "ended") {
       notice = "先按結束，這一節的大揭曉才會出現。撤銷不會揭曉。";
       classFinaleRows = [];
@@ -565,10 +575,41 @@ import { openField, signState, verifyState } from "./codec.js";
     render();
   }
 
-  function closePeriod(status, message) {
+  async function issueCode(seat) {
     if (mode !== "ready") return;
     const classCode = currentRosterClass();
-    MDAPeriod.setStatus(MDAStore, config.storageKeys, classCode, status, Date.now());
+    let book = await MDASeatPass.load(MDAStore, config.storageKeys, verifyState);
+    if (book === null) book = {};
+    const code = MDASeatPass.roll(crypto.getRandomValues(new Uint8Array(1)));
+    book = MDASeatPass.assign(book, classCode, seat, code);
+    passBook = await MDASeatPass.save(MDAStore, config.storageKeys, book, signState);
+    notice = "座號 " + seat + " 的小暗號是 " + code + "。請告訴這一位，不要貼在螢幕上給全班看。";
+    render();
+  }
+
+  async function resetSeat(seat) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    MDAAttempts.clear(MDAStore, config.storageKeys, classCode, seat);
+    const history = MDAStore.readJson(config.storageKeys.history, []).filter(function (item) {
+      return !(item && item.classCode === classCode && item.code === seat);
+    });
+    MDAStore.writeJson(config.storageKeys.history, history);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    if (current && current.classCode === classCode && current.code === seat) MDAStore.remove(config.storageKeys.current);
+    const locks = MDAStore.readJson(config.storageKeys.passLock, {}) || {};
+    Object.keys(locks).forEach(function (key) {
+      if (key.indexOf(classCode + "|" + seat + "|") === 0) delete locks[key];
+    });
+    MDAStore.writeJson(config.storageKeys.passLock, locks);
+    notice = "已重設座號 " + seat + "。小暗號還在，可以再做一次。";
+    render();
+  }
+
+  async function closePeriod(status, message) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    await MDAPeriod.setStatus(MDAStore, config.storageKeys, classCode, status, Date.now(), signState, verifyState);
     notice = message;
     render();
   }
@@ -579,6 +620,8 @@ import { openField, signState, verifyState } from "./codec.js";
     const act = button.getAttribute("data-act");
     if (act === "add-seat") { addSeat(); return; }
     if (act === "remove-seat") { removeSeat(button.getAttribute("data-arg")); return; }
+    if (act === "issue-code") { issueCode(button.getAttribute("data-arg")); return; }
+    if (act === "reset-seat") { resetSeat(button.getAttribute("data-arg")); return; }
     if (act === "release-seat") { releaseSeat(button.getAttribute("data-arg")); return; }
     if (act === "unlock-pass") { unlockPass(button.getAttribute("data-arg")); return; }
     if (act === "class-finale") { showClassFinale(); return; }

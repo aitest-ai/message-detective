@@ -7,7 +7,7 @@ const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map, Date };
 context.globalThis = context;
 vm.createContext(context);
-for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js", "js/pin.js", "js/face.js", "js/period.js", "js/roster.js", "js/passlock.js", "js/deal.js"]) {
+for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js", "js/pin-policy.js", "js/pin.js", "js/face.js", "js/period.js", "js/roster.js", "js/passlock.js", "js/seat-pass.js", "js/attempts.js", "js/deal.js"]) {
   vm.runInContext(readFileSync(file, "utf8"), context, { filename: file });
 }
 const config = JSON.parse(readFileSync("data/config.json", "utf8"));
@@ -103,6 +103,14 @@ assert.equal(context.MDAPin.weakReason("112233").length > 0, true);
 assert.equal(context.MDAPin.weakReason("147258").length > 0, true);
 assert.equal(context.MDAPin.weakReason("2580").length > 0, true);
 assert.equal(context.MDAPin.weakReason("1212").length > 0, true);
+assert.equal(context.MDAPin.weakReason("111222").length > 0, true);
+assert.equal(context.MDAPin.weakReason("000001").length > 0, true);
+assert.equal(context.MDAPin.weakReason("20150520").length > 0, true);
+assert.equal(context.MDAPin.weakReason("130520").length > 0, true);
+assert.equal(context.MDAPin.weakReason("1150520").length > 0, true);
+assert.equal(context.MDAPin.weakReason("202611").length > 0, true);
+assert.equal(context.MDAPin.weakReason("246810").length > 0, true);
+assert.equal(context.MDAPinPolicy.weakReason("258036"), "");
 assert.equal(context.MDAPin.delayMs(4), context.MDAPin.delayMs(3) * 2);
 assert.equal(context.MDAPin.delayMs(5), context.MDAPin.delayMs(4) * 2);
 assert.equal(context.MDAPin.delayMs(20) > 300000, true);
@@ -215,4 +223,35 @@ const signed = context.MDASession.canon(session);
 const mac = await codec.signState(signed);
 assert.equal(await codec.verifyState(signed, mac), true);
 assert.equal(await codec.verifyState(signed + "x", mac), false);
+
+async function fakeSign(text) { return "sig:" + text; }
+async function fakeVerify(text, mac) { return mac === "sig:" + text; }
+const mem = {};
+const box = {
+  readJson: function (key, fallback) { return Object.prototype.hasOwnProperty.call(mem, key) ? mem[key] : fallback; },
+  writeJson: function (key, value) { mem[key] = value; },
+  remove: function (key) { delete mem[key]; }
+};
+const started = await context.MDAPeriod.start(box, config.storageKeys, "601", Date.parse("2026-11-30T00:00:00Z"), "p9", fakeSign);
+assert.equal(started.status, "active");
+assert.equal(Date.parse(started.endsAt) - Date.parse(started.startedAt), context.MDAPeriod.MAX_MS);
+const rawPeriod = box.readJson(config.storageKeys.periods, {})["601"];
+rawPeriod.status = "ended";
+assert.equal(await context.MDAPeriod.get(box, config.storageKeys, "601", Date.parse("2026-11-30T00:10:00Z"), fakeVerify), null);
+rawPeriod.status = "active";
+rawPeriod.endsAt = new Date(Date.parse(rawPeriod.startedAt) + 24 * 60 * 60 * 1000).toISOString();
+rawPeriod.mac = await fakeSign(context.MDAPeriod.canon(rawPeriod));
+assert.equal(await context.MDAPeriod.get(box, config.storageKeys, "601", Date.parse("2026-11-30T03:00:00Z"), fakeVerify), null);
+const book = await context.MDASeatPass.save(box, config.storageKeys, context.MDASeatPass.assign({}, "601", "5", "11"), fakeSign);
+assert.equal(context.MDASeatPass.codeFor(book, "601", "5"), "11");
+assert.equal(context.MDASeatPass.codeFor(await context.MDASeatPass.load(box, config.storageKeys, fakeVerify), "601", "6"), "");
+box.readJson(config.storageKeys.seatPass, {}).mac = "nope";
+assert.equal(await context.MDASeatPass.load(box, config.storageKeys, fakeVerify), null);
+await context.MDAAttempts.write(box, config.storageKeys, { classCode: "601", seat: "1", periodId: "p1", startedAt: "2026-11-30T00:00:00Z" }, fakeSign);
+const savedAttempt = await context.MDAAttempts.read(box, config.storageKeys, "601", "1", fakeVerify);
+assert.equal(savedAttempt.periodId, "p1");
+const broken = box.readJson(config.storageKeys.attempts, {});
+broken["601|1"].periodId = "p2";
+assert.equal((await context.MDAAttempts.read(box, config.storageKeys, "601", "1", fakeVerify)).invalid, true);
+assert.equal(context.MDAPeriod.taipeiTime("2026-11-30T16:05:00Z"), "00:05");
 console.log("unit ok");

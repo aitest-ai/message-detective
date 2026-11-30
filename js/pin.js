@@ -1,51 +1,7 @@
 (function (root) {
-  const COMMON = {
-    "123456": 1, "654321": 1, "111111": 1, "000000": 1, "123123": 1, "121212": 1,
-    "112233": 1, "147258": 1, "258147": 1, "258369": 1, "147369": 1, "123654": 1,
-    "321654": 1, "456789": 1, "789456": 1, "159357": 1, "357159": 1, "135790": 1,
-    "024680": 1, "123789": 1, "123321": 1, "112211": 1, "101010": 1, "010101": 1,
-    "121314": 1, "102030": 1, "010203": 1, "258025": 1, "085258": 1, "147147": 1,
-    "258258": 1, "369369": 1, "1234567": 1, "12345678": 1, "87654321": 1,
-    "11111111": 1, "00000000": 1, "12121212": 1, "12341234": 1, "11223344": 1
-  };
-  const COLUMNS = ["147", "258", "369", "741", "852", "963", "123", "456", "789", "321", "654", "987", "159", "357", "753", "951"];
-
-  function columnWalk(text) {
-    function walk(rest) {
-      if (!rest) return true;
-      for (let i = 0; i < COLUMNS.length; i += 1) {
-        if (rest.indexOf(COLUMNS[i]) === 0 && walk(rest.slice(COLUMNS[i].length))) return true;
-      }
-      return false;
-    }
-    return walk(text);
-  }
-
   function weakReason(pin) {
-    const text = String(pin || "");
-    if (!/^\d{6,8}$/.test(text)) return "PIN 至少要 6 位數字，最多 8 位。";
-    if (/^(\d)\1+$/.test(text)) return "不能每一位都相同。";
-    if (COMMON[text]) return "這組太常見，換一組。";
-    const digits = text.split("").map(function (ch) { return Number(ch); });
-    let up = true;
-    let down = true;
-    const step = digits[1] - digits[0];
-    let sameStep = step !== 0;
-    for (let i = 1; i < digits.length; i += 1) {
-      if (digits[i] !== digits[i - 1] + 1) up = false;
-      if (digits[i] !== digits[i - 1] - 1) down = false;
-      if (digits[i] - digits[i - 1] !== step) sameStep = false;
-    }
-    if (up || down || sameStep) return "不能是連號或固定間隔。";
-    for (let size = 1; size <= Math.floor(text.length / 2); size += 1) {
-      if (text.length % size === 0 && text.slice(0, size).repeat(text.length / size) === text) {
-        return "不能是重複的數字。";
-      }
-    }
-    const pairs = text.match(/(\d)\1/g);
-    if (pairs && pairs.join("") === text) return "不能是兩兩重複。";
-    if (columnWalk(text)) return "不能用鍵盤上的直線。";
-    return "";
+    if (!root.MDAPinPolicy) return "PIN 檢查還沒載入。";
+    return root.MDAPinPolicy.weakReason(pin);
   }
 
   function delayMs(fails) {

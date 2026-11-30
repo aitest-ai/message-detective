@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node build/inject-seal.mjs
+      - run: node inject-seal.mjs
         env:
           MDA_SEAL_KEY: ${{ secrets.MDA_SEAL_KEY }}
       - run: node tests/unit.mjs
