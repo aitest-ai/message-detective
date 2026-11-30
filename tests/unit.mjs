@@ -5,7 +5,7 @@ const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map, Date };
 context.globalThis = context;
 vm.createContext(context);
-for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js"]) {
+for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js", "js/pin.js", "js/face.js"]) {
   vm.runInContext(readFileSync(file, "utf8"), context, { filename: file });
 }
 const config = JSON.parse(readFileSync("data/config.json", "utf8"));
@@ -85,6 +85,22 @@ const one = context.MDAScore.studentSummary([{ judgment: "c1", confidence: 4, co
 assert.equal(one.coinsState, "hidden");
 assert.equal(one.brierState, "hidden");
 assert.equal(one.buckets[4].state, "hidden");
+assert.equal(one.stars, null);
+assert.equal(context.MDAScore.starsFor([
+  { correct: true }, { correct: true }, { correct: false }
+]), 2);
+assert.equal(context.MDAPin.weakReason("1234").length > 0, true);
+assert.equal(context.MDAPin.weakReason("0000").length > 0, true);
+assert.equal(context.MDAPin.weakReason("1111").length > 0, true);
+assert.equal(context.MDAPin.weakReason("2468"), "");
+assert.equal(context.MDAPin.delayMs(5) > context.MDAPin.delayMs(1), true);
+const triggers = JSON.parse(readFileSync("data/editor-triggers.json", "utf8"));
+assert.equal(context.MDAFace.pickFace(triggers, { clues: 3 }), "focus");
+assert.equal(context.MDAFace.pickFace(triggers, { placement: 4 }), "worry");
+assert.equal(readFileSync("js/face.js", "utf8").includes("truth"), false);
+assert.equal(readFileSync("data/editor-triggers.json", "utf8").includes("truth"), false);
+assert.equal(readFileSync("tools/seal.py", "utf8").includes("F1 = bytes"), false);
+assert.equal(readFileSync("js/session.js", "utf8").includes("publishedText"), false);
 
 const care = context.MDAHelp.match("我不想活了", help);
 assert.equal(care.needs_care, true);

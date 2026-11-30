@@ -306,6 +306,29 @@ th { background: var(--soft); }
   .coach { position: sticky; top: 12px; margin-top: 0; }
 }
 
+.stamp {
+  display: inline-block;
+  margin: 0;
+  padding: 4px 10px;
+  border: 3px solid #8a3d2a;
+  color: #8a3d2a;
+  font-weight: 800;
+  transform: rotate(-6deg);
+  animation: stamp-in 0.4s ease-out;
+}
+
+.stamp.is-still { animation: none; }
+
+.stars, .title-name { font-size: 28px; font-weight: 800; letter-spacing: 0.08em; }
+
+.town-map { width: 100%; height: auto; border-radius: 12px; }
+
+@keyframes stamp-in {
+  from { transform: scale(1.35) rotate(-12deg); opacity: 0; }
+  to { transform: scale(1) rotate(-6deg); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+  .stamp { animation: none; }
 }

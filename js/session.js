@@ -48,7 +48,15 @@
         reasons: draft.reasons || [],
         opened: draft.opened || {}
       },
-      summary: session.summary || null
+      summary: session.summary || null,
+      passSalt: session.passSalt || "",
+      passHash: session.passHash || "",
+      chapter: Number(session.chapter || 0),
+      staminaLeft: session.staminaLeft == null ? null : Number(session.staminaLeft),
+      trust: session.trust == null ? null : Number(session.trust),
+      parked: session.parked || {},
+      reveals: session.reveals || {},
+      pinEcho: session.pinEcho || null
     });
   }
 
@@ -76,14 +84,15 @@
     return "";
   }
 
-  function publishedText() {
-    return JSON.stringify({ v: 1, published: true });
+  function chapterIds(itemIds, chapter, size) {
+    const start = Number(chapter || 0) * Number(size || 3);
+    return (itemIds || []).slice(start, start + Number(size || 3));
   }
 
   root.MDASession = {
     safeRecord: safeRecord,
     canon: canon,
     validateClose: validateClose,
-    publishedText: publishedText
+    chapterIds: chapterIds
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

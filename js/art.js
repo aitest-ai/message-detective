@@ -37,17 +37,37 @@
     parent.appendChild(svg);
   }
 
-  function mountEditor(parent) {
+  function mountEditor(parent, face) {
     const svg = svgEl("svg", { viewBox: "0 0 64 64", role: "img", "aria-hidden": "true" });
     svg.appendChild(svgEl("circle", { cx: "32", cy: "32", r: "30", fill: "#f3e2c4" }));
     svg.appendChild(svgEl("circle", { cx: "32", cy: "36", r: "16", fill: "#f6d7b8" }));
     svg.appendChild(svgEl("path", { d: "M14 30c4-14 32-14 36 0", fill: "#4d4036" }));
-    svg.appendChild(svgEl("circle", { cx: "24", cy: "36", r: "6", fill: "none", stroke: "#243038", "stroke-width": "2" }));
-    svg.appendChild(svgEl("circle", { cx: "40", cy: "36", r: "6", fill: "none", stroke: "#243038", "stroke-width": "2" }));
-    svg.appendChild(svgEl("path", { d: "M28 36h8", stroke: "#243038", "stroke-width": "2" }));
-    svg.appendChild(svgEl("path", { d: "M26 46c4 4 8 4 12 0", fill: "none", stroke: "#8a3d2a", "stroke-width": "2" }));
+    const brow = face === "worry" ? "M20 30l8-4M36 26l8 4" : (face === "focus" ? "M20 32h8M36 32h8" : "M20 32c2-2 6-2 8 0M36 32c2-2 6-2 8 0");
+    svg.appendChild(svgEl("path", { d: brow, fill: "none", stroke: "#243038", "stroke-width": "2" }));
+    svg.appendChild(svgEl("circle", { cx: "24", cy: "36", r: "2", fill: "#243038" }));
+    svg.appendChild(svgEl("circle", { cx: "40", cy: "36", r: "2", fill: "#243038" }));
+    const mouth = face === "worry" ? "M26 48c4-4 8-4 12 0" : (face === "focus" ? "M26 46h12" : "M26 46c4 4 8 4 12 0");
+    svg.appendChild(svgEl("path", { d: mouth, fill: "none", stroke: "#8a3d2a", "stroke-width": "2" }));
     parent.appendChild(svg);
   }
 
-  root.MDAArt = { mount: mount, mountEditor: mountEditor, scenes: SCENES };
+  function mountTown(parent, band) {
+    const fog = [0.72, 0.55, 0.36, 0.18, 0.06][Number(band)] ;
+    const opacity = fog == null ? 0.36 : fog;
+    const svg = svgEl("svg", { viewBox: "0 0 320 160", class: "town-map", role: "img", "aria-hidden": "true" });
+    svg.appendChild(svgEl("rect", { x: "0", y: "0", width: "320", height: "160", fill: "#d5e6ee" }));
+    svg.appendChild(svgEl("rect", { x: "0", y: "108", width: "320", height: "52", fill: "#8fb4c4" }));
+    svg.appendChild(svgEl("rect", { x: "36", y: "78", width: "70", height: "40", fill: "#f4efe4" }));
+    svg.appendChild(svgEl("polygon", { points: "28,78 71,48 114,78", fill: "#c4564a" }));
+    svg.appendChild(svgEl("rect", { x: "150", y: "70", width: "54", height: "48", fill: "#f7f4ee" }));
+    svg.appendChild(svgEl("polygon", { points: "142,70 177,46 212,70", fill: "#245c73" }));
+    svg.appendChild(svgEl("circle", { cx: "250", cy: "86", r: "22", fill: "#3f7d4e" }));
+    svg.appendChild(svgEl("rect", { x: "246", y: "96", width: "8", height: "22", fill: "#6d5344" }));
+    const haze = svgEl("rect", { x: "0", y: "0", width: "320", height: "160", class: "town-fog", fill: "#8a3d2a" });
+    haze.setAttribute("opacity", String(opacity));
+    svg.appendChild(haze);
+    parent.appendChild(svg);
+  }
+
+  root.MDAArt = { mount: mount, mountEditor: mountEditor, mountTown: mountTown, scenes: SCENES };
 })(typeof globalThis !== "undefined" ? globalThis : this);

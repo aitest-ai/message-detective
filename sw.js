@@ -1,4 +1,4 @@
-const CACHE = "mda-static-v6";
+const CACHE = "mda-static-v7";
 const FILES = [
   "/",
   "/index.html",
@@ -18,6 +18,10 @@ const FILES = [
   "/js/session.js",
   "/js/pii.js",
   "/js/grade.js",
+  "/js/pin.js",
+  "/js/face.js",
+  "/js/sound.js",
+  "/js/deal.js",
   "/js/game.js",
   "/js/teacher.js",
   "/js/checker-page.js",
@@ -28,6 +32,7 @@ const FILES = [
   "/data/checker-rules.json",
   "/data/help-keywords.json",
   "/data/revision-reasons.json",
+  "/data/editor-triggers.json",
   "/manifest.webmanifest",
   "/assets/icon-192.png",
   "/assets/icon-512.png"

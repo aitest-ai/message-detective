@@ -1,0 +1,16 @@
+{
+  "note": "老編輯的表情只看學生做了什麼。規則不得讀真假、對錯或答案。這是佔位表，提示詞設計者可以整份換掉。",
+  "faces": {
+    "calm": "平靜",
+    "focus": "盯稿",
+    "worry": "皺眉"
+  },
+  "rules": [
+    { "when": "cluesAtLeast", "n": 3, "face": "focus" },
+    { "when": "placementAtLeast", "n": 4, "face": "worry" },
+    { "when": "parked", "face": "calm" },
+    { "when": "revised", "face": "focus" },
+    { "when": "unsure", "face": "worry" },
+    { "when": "default", "face": "calm" }
+  ]
+}

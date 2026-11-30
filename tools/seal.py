@@ -1,21 +1,37 @@
-"""密封金鑰與長度。必須和 js/codec.js 的片段、填充長度一致。
+"""密封用的長度與演算。金鑰不在這個檔案裡。
 
-這是混淆，不是加密。片段會進前端模組，懂程式的人仍然解得開。
-不要把明文題庫放進這個倉庫。
+設定環境變數 SEAL_KEY_FILE，指到一個沒有提交的 JSON：
+{"f1":[...16 bytes...],"f2":[...],"f3":[...]}
+
+這不是加密。靜態網站擋不住瀏覽器主控台。
+不要把明文題庫或金鑰檔放進這個倉庫。
 """
 import base64
 import hashlib
 import json
+import os
 
-F1 = bytes([9, 186, 198, 203, 51, 56, 250, 223, 246, 226, 23, 207, 60, 50, 76, 123])
-F2 = bytes([102, 236, 203, 65, 123, 195, 46, 125, 211, 50, 142, 233, 30, 63, 131, 161])
-F3 = bytes([178, 72, 216, 145, 253, 107, 209, 3, 178, 2, 68, 199, 208, 216, 254, 102])
 PAD = 512
 TAG = b"mda-seal-v3"
 
 
+def load_parts():
+    path = os.environ.get("SEAL_KEY_FILE", "")
+    if not path:
+        raise SystemExit("需要 SEAL_KEY_FILE 指向本機金鑰檔。金鑰不能提交。")
+    data = json.load(open(path, encoding="utf-8"))
+    parts = []
+    for name in ("f1", "f2", "f3"):
+        raw = bytes(data[name])
+        if len(raw) < 8:
+            raise SystemExit("金鑰片段太短")
+        parts.append(raw)
+    return parts
+
+
 def material():
-    return hashlib.sha256(F1 + F2 + F3 + TAG).digest()
+    f1, f2, f3 = load_parts()
+    return hashlib.sha256(f1 + f2 + f3 + TAG).digest()
 
 
 def keystream(item_id, field, size):
@@ -42,5 +58,4 @@ def seal(obj, item_id, field):
 def unseal(payload, item_id, field):
     raw = base64.b64decode(payload)
     mixed = bytes(a ^ b for a, b in zip(raw, keystream(item_id, field, len(raw))))
-    text = mixed.decode().rstrip(" ")
-    return json.loads(text)
+    return json.loads(mixed.decode().rstrip(" "))
