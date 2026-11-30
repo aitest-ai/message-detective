@@ -9,5 +9,5 @@ if (bytes.length !== 48) {
 const parts = [0, 1, 2].map(function (index) {
   return Array.from(bytes.slice(index * 16, index * 16 + 16));
 });
-writeFileSync(new URL("../js/seal-boot.js", import.meta.url), "globalThis.MDA_SEAL_PARTS=" + JSON.stringify(parts) + ";\n");
+writeFileSync(new URL("./js/seal-boot.js", import.meta.url), "globalThis.MDA_SEAL_PARTS=" + JSON.stringify(parts) + ";\n");
 console.log("seal-boot.js ready");
