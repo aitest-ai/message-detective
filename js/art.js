@@ -1,0 +1,50 @@
+(function (root) {
+  const NS = "http://www.w3.org/2000/svg";
+
+  function svgEl(name, attrs) {
+    const node = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach(function (key) {
+      node.setAttribute(key, attrs[key]);
+    });
+    return node;
+  }
+
+  const SCENES = {
+    bridge: { bg: "#d5e6ee", parts: [["rect", { x: 0, y: 108, width: 320, height: 52, fill: "#8fb4c4" }], ["rect", { x: 36, y: 86, width: 248, height: 16, fill: "#6d5344" }], ["polygon", { points: "36,86 160,52 284,86", fill: "#8a6a52" }], ["rect", { x: 70, y: 70, width: 10, height: 20, fill: "#5d4638" }], ["rect", { x: 240, y: 70, width: 10, height: 20, fill: "#5d4638" }]] },
+    stall: { bg: "#f3e2c4", parts: [["polygon", { points: "40,78 160,36 280,78", fill: "#d36b4f" }], ["rect", { x: 58, y: 78, width: 204, height: 58, fill: "#f7f1e4" }], ["rect", { x: 78, y: 92, width: 36, height: 28, fill: "#e2b15a" }], ["rect", { x: 130, y: 92, width: 36, height: 28, fill: "#7ea36a" }], ["rect", { x: 182, y: 92, width: 36, height: 28, fill: "#d98a78" }]] },
+    bread: { bg: "#f6ead2", parts: [["ellipse", { cx: 160, cy: 96, rx: 78, ry: 36, fill: "#e0a15a" }], ["ellipse", { cx: 118, cy: 90, rx: 28, ry: 16, fill: "#f2c48a" }], ["ellipse", { cx: 168, cy: 84, rx: 24, ry: 14, fill: "#c9843e" }], ["rect", { x: 70, y: 118, width: 180, height: 12, fill: "#8d5a32" }]] },
+    school: { bg: "#d9e7d2", parts: [["rect", { x: 70, y: 58, width: 180, height: 78, fill: "#f4efe4" }], ["polygon", { points: "58,58 160,28 262,58", fill: "#c4564a" }], ["rect", { x: 142, y: 96, width: 36, height: 40, fill: "#6d5344" }], ["rect", { x: 92, y: 74, width: 28, height: 22, fill: "#9ec4d6" }], ["rect", { x: 200, y: 74, width: 28, height: 22, fill: "#9ec4d6" }]] },
+    cloud: { bg: "#d5e4f2", parts: [["circle", { cx: 120, cy: 84, r: 28, fill: "#f7f4ee" }], ["circle", { cx: 156, cy: 74, r: 36, fill: "#f7f4ee" }], ["circle", { cx: 196, cy: 86, r: 26, fill: "#f7f4ee" }], ["rect", { x: 96, y: 88, width: 120, height: 28, fill: "#f7f4ee" }], ["rect", { x: 150, y: 40, width: 8, height: 22, fill: "#e0b15a" }]] },
+    basket: { bg: "#f3e6cf", parts: [["path", { d: "M70 78h180l-18 58H88z", fill: "#c9843e" }], ["path", { d: "M108 78c0-28 104-28 104 0", fill: "none", stroke: "#6d5344", "stroke-width": "8" }], ["circle", { cx: 130, cy: 70, r: 14, fill: "#d98a78" }], ["circle", { cx: 160, cy: 62, r: 14, fill: "#e0b15a" }], ["circle", { cx: 190, cy: 70, r: 14, fill: "#7ea36a" }]] },
+    books: { bg: "#e7eef2", parts: [["rect", { x: 48, y: 96, width: 224, height: 14, fill: "#6d5344" }], ["rect", { x: 70, y: 48, width: 28, height: 48, fill: "#245c73" }], ["rect", { x: 104, y: 40, width: 26, height: 56, fill: "#c4564a" }], ["rect", { x: 136, y: 52, width: 30, height: 44, fill: "#2f6f4e" }], ["rect", { x: 172, y: 44, width: 24, height: 52, fill: "#c9842a" }], ["rect", { x: 202, y: 56, width: 28, height: 40, fill: "#5c4a72" }]] },
+    lantern: { bg: "#f8e7d2", parts: [["rect", { x: 154, y: 28, width: 12, height: 18, fill: "#6d5344" }], ["ellipse", { cx: 160, cy: 86, rx: 46, ry: 40, fill: "#d85a4a" }], ["rect", { x: 132, y: 48, width: 56, height: 10, fill: "#e7c56a" }], ["rect", { x: 132, y: 112, width: 56, height: 10, fill: "#e7c56a" }], ["path", { d: "M160 122v22", stroke: "#e7c56a", "stroke-width": "4" }]] },
+    clinic: { bg: "#e5f0ea", parts: [["rect", { x: 78, y: 48, width: 164, height: 88, fill: "#f7f4ee" }], ["rect", { x: 146, y: 70, width: 28, height: 48, fill: "#d85a4a" }], ["rect", { x: 136, y: 84, width: 48, height: 16, fill: "#d85a4a" }], ["rect", { x: 96, y: 64, width: 30, height: 24, fill: "#9ec4d6" }], ["rect", { x: 194, y: 64, width: 30, height: 24, fill: "#9ec4d6" }]] },
+    river: { bg: "#d7ebe3", parts: [["rect", { x: 0, y: 96, width: 320, height: 64, fill: "#6eab98" }], ["path", { d: "M0 112c40 16 80-16 120 0s80 16 120 0 80-16 80 0v48H0z", fill: "#8fd0b8" }], ["circle", { cx: 64, cy: 70, r: 18, fill: "#7ea36a" }], ["rect", { x: 58, y: 78, width: 12, height: 28, fill: "#6d5344" }]] },
+    tree: { bg: "#e4f0d8", parts: [["rect", { x: 148, y: 92, width: 24, height: 48, fill: "#6d5344" }], ["circle", { cx: 160, cy: 72, r: 42, fill: "#3f7d4e" }], ["circle", { cx: 128, cy: 84, r: 24, fill: "#5e9a64" }], ["circle", { cx: 196, cy: 86, r: 22, fill: "#2f6a40" }]] },
+    bus: { bg: "#e7eef6", parts: [["rect", { x: 36, y: 58, width: 230, height: 62, rx: "12", fill: "#f0c24d" }], ["rect", { x: 52, y: 70, width: 40, height: 24, fill: "#d5e6ee" }], ["rect", { x: 102, y: 70, width: 40, height: 24, fill: "#d5e6ee" }], ["rect", { x: 152, y: 70, width: 40, height: 24, fill: "#d5e6ee" }], ["circle", { cx: 86, cy: 124, r: 14, fill: "#243038" }], ["circle", { cx: 214, cy: 124, r: 14, fill: "#243038" }]] }
+  };
+
+  function mount(parent, key) {
+    const scene = SCENES[key] || SCENES.stall;
+    const svg = svgEl("svg", { viewBox: "0 0 320 160", role: "img", "aria-hidden": "true" });
+    svg.appendChild(svgEl("rect", { x: "0", y: "0", width: "320", height: "160", fill: scene.bg }));
+    scene.parts.forEach(function (part) {
+      svg.appendChild(svgEl(part[0], part[1]));
+    });
+    parent.appendChild(svg);
+  }
+
+  function mountEditor(parent) {
+    const svg = svgEl("svg", { viewBox: "0 0 64 64", role: "img", "aria-hidden": "true" });
+    svg.appendChild(svgEl("circle", { cx: "32", cy: "32", r: "30", fill: "#f3e2c4" }));
+    svg.appendChild(svgEl("circle", { cx: "32", cy: "36", r: "16", fill: "#f6d7b8" }));
+    svg.appendChild(svgEl("path", { d: "M14 30c4-14 32-14 36 0", fill: "#4d4036" }));
+    svg.appendChild(svgEl("circle", { cx: "24", cy: "36", r: "6", fill: "none", stroke: "#243038", "stroke-width": "2" }));
+    svg.appendChild(svgEl("circle", { cx: "40", cy: "36", r: "6", fill: "none", stroke: "#243038", "stroke-width": "2" }));
+    svg.appendChild(svgEl("path", { d: "M28 36h8", stroke: "#243038", "stroke-width": "2" }));
+    svg.appendChild(svgEl("path", { d: "M26 46c4 4 8 4 12 0", fill: "none", stroke: "#8a3d2a", "stroke-width": "2" }));
+    parent.appendChild(svg);
+  }
+
+  root.MDAArt = { mount: mount, mountEditor: mountEditor, scenes: SCENES };
+})(typeof globalThis !== "undefined" ? globalThis : this);

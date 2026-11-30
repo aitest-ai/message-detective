@@ -1,0 +1,247 @@
+{
+  "meta": {
+    "title": "訊息偵探社：信心下注 — 題庫草稿 v2",
+    "town": "青禾鎮（虛構）",
+    "note": "全部地名、人物、店名、機構、網址皆為虛構；網址一律以 .example 結尾（保留網域，不存在、點不開）。v2：平衡表面特徵（見 question-bank-notes-v2.md）。",
+    "clue_keys": [
+      "source",
+      "date",
+      "other_media",
+      "image_search"
+    ],
+    "clue_labels": {
+      "source": "來源",
+      "date": "日期",
+      "other_media": "其他媒體怎麼說",
+      "image_search": "圖片反搜（模擬）"
+    },
+    "stamina_per_message": 3,
+    "official_domain": "qinghe-town.example",
+    "daily_draw": "每日隨機 2–4 則真，兩天合計 6 真 6 假；算法見 handoff-for-prototype-engineer-v2.md 與 draw_days.py",
+    "sender_types": [
+      "家人親戚",
+      "同學朋友",
+      "鄰居社區",
+      "老師學校"
+    ],
+    "encoding": "見 encode_bank.py；混淆非加密"
+  },
+  "messages": [
+    {
+      "id": "M01",
+      "forwarded_by": "鄰居 陳阿姨",
+      "sender_type": "鄰居社區",
+      "message": "各位家長～青禾鎮立圖書館這週六（期末考週）延長開放到晚上8點喔📚 要讀書的孩子可以多利用～",
+      "has_image": true,
+      "image_desc": "一張圖書館公告海報，寫著「期末考週延長開放」",
+      "sealed": {
+        "answer": "InY5jNinINhrc6LW43aegrqLJ1Uye8hQa+EbtADk/cV7bm3cSW3OHOvDMDw59i40fnPt2fK6T5KWWP9ohC8hQ8DLokIhNd9ft89JQg68VD40AdWBua4m2YsSj1jhcCQZvv/UGhRMrmbYtkYocqsyRxFvs4be9CuT4QLlNNgpdAnEs/pkSmfqHuvBMT8u9gIvfVbC1O6YSbyMnBQ=",
+        "clues": {
+          "source": "EwL94L9UOKrobqZs8I+XME3q/QIv8//IEBzrrDQvwl+VTILg1CY/1JZX/AvO7+8SIqnfQ0fBtIobSJOCUlPjCtZ+5Yjrf3fa9y75YJvUg0caxKV3KLS8y35q1t9JKpIQtwP0+bFrEa/wQ2c=",
+          "date": "V4T4LQ6IHHbTOdib5FfxtprFnf5dA1egtc2FvwaW/fPv6KkRZPcbCa0cj+L+HIqZ8byBpjsqHPG1u9yzaN/Oi5Pw1XRts3QsyHqpop0t9vzM1NSpSlYLktaiuxE=",
+          "other_media": "x0QbFdBpi7vsZ7AWPb76Td7MDwiE4He89o9OTrwqDoBuOGAxvym0/YFJ2Hcox5VRsJ8tY8vBEMP76yt57Hcg0gw7DWGjcdDXzizEGXLY8e8=",
+          "image_search": "SjQz8WVbEDD9DCn5hgmuLOdBSbJ8gjlpWrwVuFHX0AXGSmDQORwTX4Q8R4GTYM8kkihr3gaxaBNb82maPJTxaI5OKqUAeYM="
+        },
+        "teacher": "/3lOVdXWAoofmLINykaAId0y9ZKuhmzZRrZU0ounXrjpPkFZzas8ykrfokOFA4R1zzH1he/Zbo5E51TTkaFJxb57B1vJ8EPKSt+lToQD+TmOf+iFoZMogAq2F4bBrViP4Sl6XcntCIdIx+ENmwOiIYJ9oomggimQOedex5GhRMW+ewdYyeURgB+R41LcRvl3yzzjiKSNKaoW+1LIl+AWx6a8o4FEM8oPy3Euk2qDdrtIwQMDTW+ofNhypyYFVYUAHt/Bjipv23aJfUzATOo/uwi6HGspW8MQ9hjcCEIrrXRiw4rVPC+JTMAbcroU3lvrKeljYE/BYtVE8F7ViqVCuPA6QkOOs0G9SBpHnhjccCHzcaDCqYookw/3TsqXuw7dpHnCgA1s90hIgA=="
+      }
+    },
+    {
+      "id": "M02",
+      "forwarded_by": "同學的哥哥 小凱",
+      "sender_type": "同學朋友",
+      "message": "明天起公車3號線改道，青禾國小站不停了🚌 要搭車的人注意一下，以下是客運公告原文：「3號線因道路工程，即日起改走河堤路。」",
+      "has_image": false,
+      "image_desc": "這則訊息沒有附圖",
+      "sealed": {
+        "answer": "Tr9vutWS8PRHnY7Gw8MchJlTasG+9yn6F+tKaMeR2qVbvyHoggMdepgsYkE5N5wFLpeRHDwP33/hCvqmLhQUTNMFtC0lT31vyVhhKkgq/UAx++w2d3bREpQymfIAW09BinicckRYHj/6MA4xH1jEIVzzulxnH6cXxWuJskZIDyyHD/1UKQAMb5Q8e0QvMlvV",
+        "clues": {
+          "source": "dPGiRsa3b706+KIUbg+/ydK99SN7KjTJqkHn/g8R89nwpsdxgvBb0E//yl5PW8Tirc7kTBsKWKuFDoLjbGPdsrO2gDahkj/eAJrIAR5LmaybjLtfQHldwOki/pRIOYmX5/uiXQI=",
+          "date": "pvGhoxM9USa4qjAM2RkqzUsZnL9IVFWMdMgeT2xCk5MTsemdZVpCbuudfkL5SXfOL3a51iZGBu9Br2ldJDGK52OysedTNz13o/xoCaZnOaE7G+POeDoxmjeRAyI9dfPKKvKYqB8Maya7iDE63xkowUEZh3g=",
+          "other_media": "DJ1rVUSM5sA2hI37LtDp8X12ZIw4+CQ2A7LWmyIcVLPL+Ew2Bq61vADzy9ZChNylJVAUyw2NQytaBJLnMkMEn5yee0ZGrvzDDZuM/SPc5eV+fGuAM/IlJRhkhrpYen/As+s3eR/Qzq1hpuSADK2xyhvp",
+          "image_search": "+JsfYtkujObjf++it7HN4eaiDF61I8P39UCxIwLuwKFK7nlkmUOzg659ucWF5pfWv90FNQ4="
+        },
+        "teacher": "WjzYZgNMR1/JdATGOrUkoIsKwlM5+4DQq0DI9W6D2YBNa9YhQDNfEc9+ApZj8F24z0nbX2jKyZHtSsrnKfCPw0V/x2ZYKQQR13QOxiy1Xe2bA9NERMvJlOBChror/seETW7VdhYxCBOeeBqFZ/Ag8YoKxFVzhJbQq03B9X+uzo0DY58jWGdBUt95Hopnyg/thgXCFCGGjhMJr0wIgTQuf8eIA+b4oMezMf7LfucJ4GV171Ozt0M9em2bKWemVUl3nfk8vZ+PjNQmlZFSiHP+LQDXOt69J0tsAsUzJe1AMA6dhVaM0PW7lliv8QK6BZkebIMUnfMMCBU5rUs8kDodc8iHN+bmhcKqPvT/QegfzmtE/1O8gEMjfW+zOGOLXo3NATzXZgl6Q13jZRaDc7dForRJX6qbTgpxbqodZaVGSFa7+QehWD8EEVqO0g2MOpYiaY4Muf06LxY8iUwysDUEdcSUKCEnPwQR2HgRgmn2Cu6bEpQMO4RISCTECQkpoQ=="
+      }
+    },
+    {
+      "id": "M03",
+      "forwarded_by": "社區群組 王伯伯",
+      "sender_type": "鄰居社區",
+      "message": "急！青禾國小後山出現一隻超大白鵝😱 會追人、會咬鞋帶！是誰家的鵝快來領回去，警衛伯伯快顧不住了🤣",
+      "has_image": true,
+      "image_desc": "一張有點模糊的照片，一隻白鵝站在操場邊的草地上",
+      "sealed": {
+        "answer": "LnihTtihr18A8fSDtnf4OW5KMGOnr/nZ07wr8g7iHAF3YPUeRE5Rmr5naFtd9GS6qZfK7mlBfgkDANkWhzDbidbfMpALPV7i328IFGeIO6XAzf+AJVobUyFKvSnpd8n/s8J62QBtId2bNC5pJYRt/PSaqp9cKSc5UUfncuIRls/kvmyjS0lOmJpgZUFN/WiVq6zl4UpBfwwpBcE4iyr5ivHzMpABMX/93H0hFESoM5byysKE4bs=",
+        "clues": {
+          "source": "EFpGBYtI54rBTDIXyIyiK52+WxFrgIRKsT/gxE06VPeuFD8o1TnuzbxNQ2zM0uEty8pJazO93QCTXojdKUZlo9U1c2rRV6vI6ApuF7XXjXPzuTlUQ+zhauZm57s5KiS9mVR3I4V+1Yn3RzIR4YOtJJ66fxF2t4dHqD3T4EMKXvqPNTwLyDzO7ns=",
+          "date": "CzHhCiWVGJRrfVc8JMDYhkIVSpB/kztkC9hDqaV/nq6BXqozbN0T1j5bNU8Tl6axCUp7/z6edBQ4uB+ZwSCSxAs=",
+          "other_media": "fdNuyHZdwa39X63pZdSMGuGsz1MvRPkfqTNi0ZPeuB3foxrAKhLK17ZdxI1ntcQImfD+MEZ0nUO5cy3c7YCGT7uASb8mSZj8ygnJywKEjU6orKIWAyinINVWQEI=",
+          "image_search": "CftAToKLYZqp4KkcvWZgEC2ZqZYzzALuf1b50yjPZCm9pSBR1up/49HbxW6wKgAwTv6lz0nyYKx7PL/7c4VEQs6UdQ/+tgDrnIfVD/MKb0xWuvTzLUY="
+        },
+        "teacher": "70FpswX4nw8uNaMrK42XWNRdYUdvs7W2Fq9QqAtDcpn5Bma/HYWhT3tys2VkyJMMxl5hUC7st+EU/lCpEUVl5K5DIL0Z3t5Pe3K0aGXI7kCHEHxQYKbx71qvE/xBSXSu8RFduxnDlQJ5avAresi1WIsSNlxht/D/af5avRFFaOSuQyC+GcuMBS488nQ9je4OwlN3XWW48MVG4layFwQ65raAglqbO3eL7uc0t5dIT/VCs5PSllJwBqlriVSFp68lFO7tauZDRO6z023sngcl5wfavqvqZjR5tgzWdfnDmEB8+p0w9DEUwvO2U4z2AWqSPq3xvagwAS3ZMbM0xafnWh+Lr1+aNGaA29LyJTGPqB/UW3NbU6L2/UWvBfw4BOdaC4uqXJomU4TH2zi8pkly/EKMnNCPWXIbsa9i8EMEZK/yBWu1CcuIGnlq8Cv1FWGdCrs2SA=="
+      }
+    },
+    {
+      "id": "M04",
+      "forwarded_by": "家族群組 姑姑",
+      "sender_type": "家人親戚",
+      "message": "【青禾鎮公所公告】為推動數位便民服務，請本鎮居民於本月30日前至下列網址完成「鎮民卡」線上登錄，未登錄者將無法參加年底鎮民摸彩活動。登錄網址：qinghe-towncard-login.example　青禾鎮公所 敬啟",
+      "has_image": true,
+      "image_desc": "公告下方有一個紅色的「青禾鎮公所」印章圖案",
+      "sealed": {
+        "answer": "z5oEf1ddDIMrtIXvkhLjnN0G4ILyfz/FK9avQBB6G/zamkotAM/EHfQobGtA6WAdXsE/f3Sb10HbOhW/xfzDM1c48eu+oIchnXJ2Ihv0GVN9qWxMG//rIaIdaNTjoo89FVHxnsS2wUWpGQYGTo46PBqAPRUam7MH9lZMp52k2HYxFJaEosHOC/cMbWhM82AsdM0DaXKb3U/vOxen3vTUH1E1wOqJiYE9h3J7IRvfGFV1gWRqE/3AIKMIRtf8sYwtMl/qicGp5oNs",
+        "clues": {
+          "source": "4qgIvjEeyQeS1yyWrY9VMHQmx5fM2kN8XpKv4vmfE2u0LuJC+N0Pj3EJpXbu1VVYGQ+63uKOOnkzW3VkB2ifxX2nHJIyAPoLlMkgk5iMVTd0DfOV6+JDfE0LbgZ4dtmuY+BytlJfwVz55EkzcACy1/ntcgQVH8Kjt5GiofKYES+ub/BUt9UHgnlZLauMj0QfdA3zlvPoSW5OBHA+eW3yoXbzcLFWW/dsPg==",
+          "date": "TZP88XJWnJR7Zizh0PTQ9o3ragFa+H2GFUuaCDf50E3ilOj3cmWhl2hFLtfH8uj5jeBjAVrvoQp/OIZyWOuWKdf2sfMkMa/xEltgqOO4tenBkmJOL+bFU1RX2m8Nk6lJjPvWWQ==",
+          "other_media": "GWYNEcnO9Ll6zXRF/u+fA+ax/nljs55HS16iL5hS98GjAX8/tI3P8jj6ES7MmNkuitr0EA2H1SRXKc4i0RvdqtMnGGS7w6XiUpUAcJu3llS3gpEXce3CXQMApkbseLWBumsoCcne+LlHyHhE+um/MCE=",
+          "image_search": "qPoybEnOBtYfEwa4tSPSKt3XqEXweer3/e3z8i03xnMdulVIFqkCj04KRtSCarkTupiwKYlWuLP8j6vGS0/9KGy3PSkE92uFEHNlpOJD83+r9uwY5gCw2p2g5JtCAaItAfcOSUT8MdQjJgexniPWHdLUgkbtQO/W9yA="
+        },
+        "teacher": "xp/+cTmuGCGO890snl1vXRxpRevBQB32uMhZqiA183/Q2PF9IdMmYdu0zWLRGGsJDmpF/IAfH6G6mVmrOjPkAoedt38liFlh27TKb9AYFkVPJF7811FNu/TIGv5qP/VI2M/KeSWVEizZrI4szxhNXUMmEvDPRFi/x5lTvzoz6QKHnbd8JZ0LK476jHOIXRYLCmdT8ctLWIXohV+wPHK7AJ9eFZinbfClTiFKsCKYiveJq5N8HqrYQBwPt1mg+AvGPBJ2lM0ex9cdOw3rGPLT5evgkCVHmbA/CmbTU/i3KoBYMjrw+1ST71BwBq9AxouQ053YPyPApER9YoY75shntgRaO7WpcOirZDNGoy2SiPOLvpZ/EY3ZXhcCkF+s7SHJBiNyovIU5s0YFi/nPe3S5u3jnhVEra89Am7edsK2AI9ePRc2bNFZKZ7lx2nKIkAeCHUSo4J+HT8Zbd52wrYAj1ohHvz1Rp/zfXMQhkLQl5rTiRLEjgUdvvGMULcrJe1UxJ+vNGIU4P0SDQ0s2Q=="
+      }
+    },
+    {
+      "id": "M05",
+      "forwarded_by": "阿嬤",
+      "sender_type": "家人親戚",
+      "message": "明天（週日）下午可能有短暫陣雨☔，青禾小農市集改到活動中心一樓，時間不變，一樣10點到3點喔！",
+      "has_image": false,
+      "image_desc": "這則訊息沒有附圖",
+      "sealed": {
+        "answer": "Yva+J06Od+GT0ulxoCG5JnOjiIVlfNTCASna4xhguRA77up330KkKxdUeJV7oCiLuUdQBbakUyvIkzkMlq9am5x4LNy7HqZcQU8U5Ez4errdJV5J56UVR8TmTSbI92/h/GRHsIVt+3sjER2B9zk=",
+        "clues": {
+          "source": "pX3DEFdkHWWVoDB0YJNKGsQXmAtUre/Kk4AyUCilzI8HFrsoChsKJeiZfRBR9zASp1SeXQy7mJCa7292aNrywWIW13coT1MZieBveAvvTmCLMcNjZMSb/cfxLjdUuK/3GXP5FlJzOGWZuTZ8XJlXBcAxpMw=",
+          "date": "QOw98/mXkapGIk17HzczV+cGc8SgrGXnwiMWRNrsns36hmPdtdq4/xgYDRUXXU9bsXpvhPWgFKjoT2VAiIqFjoGIBFs=",
+          "other_media": "keToik9rpUbU2lU6v+TIo21VGn3C98NBWSwVrX7bKfRblOr8EVLzEtOTKQP3uMfGGkN4MM+Iv1MFwOgGp4556Tnr7qxBTYFIxdFfA4jrz41udxR/9uvDZ0OI7ULTmRGhC6GSszEkuz+/1AFZi4ykhyMqExCJ0akxfOm7fJbYC+xalNbxM2X4L9hW",
+          "image_search": "OhDtcpYv/UfHlVAdzufWZ9VOu2XSTcW5mcstWEEFCL+IZYt01kLCIoqXBnr8sIxQjDGyDmk="
+        },
+        "teacher": "nEy40Zsx1HGj2tPAqc/x4cuT/xthzawkca1u7XPhy0CKC7fdg0zqMfadw47mivW12ZD/DCCSrnNz/G7saefcPd1O8d+HF5Ux9p3Eg+eKiPmY3uIMbtjofT2tLbk56813ghyM2YcK3nz0hYDA+IrT4ZTcqABvyeltDvxk+Gnn0T3dTvHahxvDb7fTgp+/z4i33Z3pAWvG6Vch4Gj3b6aDP8WLVjwF8jz1fjVGYzwJNm9QRiGPniFqs9FmuyX+Cxb7XMs1K0eBC4cwDTIED2ZPXy4ZOtjnICvg2z7oMo9hM4QC4V5ScvJSgUBYKWVwbyjhlNyoDWfb528/0HX4fPebJcc18VJ9y16ReVYAZHZVJSUkf2zcqEA8s7gklXyRH5tCy07x0IsI0XS1ysyW6s2Q45obOsjnPiAqLA=="
+      }
+    },
+    {
+      "id": "M06",
+      "forwarded_by": "同學 小美",
+      "sender_type": "同學朋友",
+      "message": "哇～青禾河濱公園竟然出現野生小浣熊🦝 超可愛！大家放學可以去看看～",
+      "has_image": true,
+      "image_desc": "一隻小浣熊站在木頭步道上，背景是綠色的樹",
+      "sealed": {
+        "answer": "Rux1zLEm4Db+3XZX7r0m3i5cGPlwxPufyvfu9AB76apT7Due5rUNsyN0l9MHeKZdqJjjJPEYGxgfJlQP6P8GTthql1tPx2+dbRiMpGRFzhWU+pQ3mUgwVk44G2DtinxdkiecLCP0NvJ2TvaJMyvGXuvi6WiVInd4EHYKEIKtACKJbOg9ebQXsSBFndMFdKVqgJnZMfIVAhs4Dl466f8Vb9tSiFtYxG+dQxifu2Re3xqNw54Dk0gsVUUSM6QY",
+        "clues": {
+          "source": "68JDpVKtGBCVCnfUYHZ3U8HtPAEHiBYOVaN6+JMHYyJVqgeZE/YJWv8TIo1xLzRTo6IdbJk=",
+          "date": "CuKVP3DJoYODTGwvXN06zRcz5HKXFCxFPF8=",
+          "other_media": "zykeRIfDuJtqjPShTDFKDXrxnOewO5+PtlF0gUp/IbxiX0VQ87CN5wWAg89gXBQWL6m5jP829tuAPxC7JSYHwAl0Dz7A99flTNeQrhtPdVUezua+mag=",
+          "image_search": "HZkz+EMHsbjg/yqrVOwzaSsSFwlkabC4/btFsx12Mjij2FfZJl6E1IDERsd3nm5rW0wqRQh4x+/W2iW/SB4nRNvIOY4aN+LHyr1GtzSBIgVSOUZwfwHYiKT9Y+9xdGtHu58P7UIDibn99yS/Qe8tXigZEApSVbCN4Ltemxl5Dv8="
+        },
+        "teacher": "yIQsklI7kZEFxGvtgt8iPTnEVEH1xO8yN2T9g1rvusuRxSuCTjuEnBzUfe2C3wI9I8ZAVPP+vm12NPCODcbkit+Ea9cJAJOJFYMi75qRHGok21RKsre8dTli9o4K7fuO188m1RFE0JUVzWipzZNbM3CLXEvx/PkIJXP/mRvatNGThCySUkaP0VCDbKrZnBF2Ps5qVv/y8iN0LL7Jni4fAioioHKMg3t6ljiaIARznpr3Tryhdgcwv+y9e2TXVi1OVTniGJf/EX38R5FxXEf0+tgZ0ZgWfSbHtZYTCPg+cFkhQ+dGztR8HvAs/UASF/qiuAOfwAgVddXS8iZmnxAsDh08pHepRt7dUsV9vNGYF0AkyFJVsqG8DHT/AmuQFBcMOh+iWbGDRWeXFbrtlN9b+c8M3Ko/cjzRs6wRDeQxcF4ZTvVMws9mGPo6OpKU31t7Oc9TT/Pu8CMvNKTLWlYuRlQLztVW"
+      }
+    },
+    {
+      "id": "M07",
+      "forwarded_by": "班上同學 阿哲",
+      "sender_type": "同學朋友",
+      "message": "欸欸～學校說下週一開始午休可以去圖書室看書耶！要先跟導師登記，一天限20人，要去的快登記～",
+      "has_image": false,
+      "image_desc": "這則訊息沒有附圖",
+      "sealed": {
+        "answer": "7uJzq7Gtfoyt9BhHA7DN8QhpQlQsTgPcCzvc5o2B3ti3+if7IXSuSDd1i4PEMkpIzJa51+WEhAzhgSsvCWM7WSlM4U5hP4oxckTk0uZTDm2m7Librbv3VNf7RjRzFz8pcEWrPFVT8hYXPOuBlVVj81c=",
+        "clues": {
+          "source": "ITdaZJl/SM8VipoTOxN61+7cwyl2EtVHhCLZJmAP0VG1YyFP5g97rnGw/nINegHTuZzLRAwYnxSLSpsiCkjpCuZpRQHpRgWXH9bqO3RmcaOSwphiTnqwdSk=",
+          "date": "zl2mv4aIc57XzdpZY7V4ECaN6GT5lI6IhV5f/G7pHQZUM8qT0v1B+KPosSBM4gYnb/X8Bpyl4daULgXsEo0pYg84oTE=",
+          "other_media": "6b58cNKZfNNqsIQB4QdMXd3KLHagufgydREUqkuzzaBz2zdGsOlmjRCTwnzTUhVSo5gyFvCms2hJZU2sLAE=",
+          "image_search": "c47enLrcIR1Vm9Vx9Y3Msspo4NBlZUKo8arwdYW6itbB+7ia+rEeeBiZgxbH2paFkxfpu94="
+        },
+        "teacher": "dzDjgGfOAIkQdgb+cPrPi8kjVDqZXHRGbhsTcV8MZvN6c+SQe7NZxR4xBrM/qPfMmHYBapFcLzluGxN2Ug1mjjYyqo17/RODEH9X8Gr4+93SKVMXl1wyciMZCzIREWbAfHT9iTy9Q8cMfhS7L4XnzNs+QiDYA3Y5LF5EZkEYb45xPqjHavQChg16G7sVqvvA1DgDctobvqHp0rOY1umPSaGqYE+0dvlhg6X9Ost1exU2qJjXH7b5//me1ImtnIsc674kAaYRhWzu98tarGAEThj2yeJ32taZYBcRMFcccMVrfNeRf/YQx18zLoFm+rbN0ypHIZlMOm87GQsyEZ6zDemEJsdj"
+      }
+    },
+    {
+      "id": "M08",
+      "forwarded_by": "表姊",
+      "sender_type": "家人親戚",
+      "message": "阿福麵包坊週年慶🍞 把這則訊息轉傳給10個朋友，截圖給店員看就送一條吐司，今天最後一天！",
+      "has_image": false,
+      "image_desc": "這則訊息沒有附圖",
+      "sealed": {
+        "answer": "DT9JP5jq88Qhz1B7seSQ2ct+KVQXw5ncQbeZ5wkBULwYPwdtz3shcf5BgPJaPRBCWrTgjJQVYlixWy8V9YWjWJCphqhmC3Ralwa2qzguQRNu6qy/8E5mLclrWXHU7cZj+/KBwQo6JQOWb9O6bHNMag3T2s/0NRYmgjZ+GInPhTvLlNjPXn0bZDmS",
+        "clues": {
+          "source": "ZJEKHr1hogwOMfLKP47rtvKP/grXEcNNRTGMZYmmogPn73YZ0CC3YVE0mKMA/JmAlNTsZ68tvA1tYedz0s66dKDKAEfGTsRlLWGXzVzfzdmWpplfxmqmbxNqvi7mnMtB7J4KL7V7twMGFvHaM4PLtfixxQrKAsF7az2Nc4eSmA7N7X0d1i+GblEgsKMU3ZKEkNvQYq8FqQ55a+FL4wQ=",
+          "date": "bEGs8ZAHNp+CsvBOpjNS2UCIp7u0jmi7s/rI5fgspnuoNJ6ryQdU9aHdi3zGYl+OPZ763YDdN6Damse3gS/n2N1LlsZX",
+          "other_media": "B5YYugkEvuuaNwyAvrl7AjEHi2NLl8EhZVCv0M//K2+q72yufEGAgds5YeuS2D8KSXuAEC6TmEZLL/rIrak8JsHHCM1BBOeWumFUhNveaFt+F+kBZPioLek=",
+          "image_search": "VNQMUrHeRYMhejCdCiekAdxj7jdBFEl9g0ztVuMRghDmoWpU8bN65mx4Zvo4cP42hRznXPo="
+        },
+        "teacher": "K1nej2BjKmyAOL20rsPT5jGtt3Z1BeAjTtY5Te4CHYg9HtGDeB4ULNV/rfrhhteyI663YTRa4nRMhzlM9AQK9Wpbl4F8RWss1X+q9+CGqv5i4KphehCkegLWehmkCBu/NQnqh3xYIGHXZ+60/4bx5m7i4G17AaVqMYczWPQEB/VqW5eEfEk9cpQx7Ou4w6qwJ6OhbH8OpVAemz9X8kVV93KYNWbxgcDld+4pIzLDxuSnQkngrNonv98d1rhk58k00PZScJ3U4YoT3GF+MmJvTfsnSqHw/2fnw325hR2B3UW54jEPhaqvmXeychpzeDwizGckjaiFeJiLWuDRAc2KYOGcL27+kujpdM4tFhbBpORgpqd3fwesUBqVMUqkXU+Mcp0qT/Cw5ulV2yssGwUUR6R3aOyk2yuk+hHcoqQ6Q/dyH9yMf1UqdZkpt7Suw6oj8mMnkrhCvw=="
+      }
+    },
+    {
+      "id": "M09",
+      "forwarded_by": "爸爸的同事 張叔叔",
+      "sender_type": "家人親戚",
+      "message": "注意，明天早上7點到9點青禾大橋要封橋拍電影🎬，公車會繞路走舊街，開車的人要早點出門，趕快轉傳給家人！",
+      "has_image": true,
+      "image_desc": "一張橋上有攝影機和工作人員的照片",
+      "sealed": {
+        "answer": "7pKkUoiPha+mnb+Giz7fD41tC1ZfVhQCjpfqpP6Fomy3ivACGH5BaxU9L05asnO1R6TL1ae2kMNILSROenNh5wQ6P5xxHXQPdStYF37aFqEw6+KT0rzLhlxXcGkVEEytcQhQyHpPAjEHWk5TGdJ0yTehnLm82MPqDkMAJwZZK5sXVlutGmFpYiAxL01hvkOiSrDu14O1le5p6uU=",
+        "clues": {
+          "source": "lN6zSbn/Z7dFlLWeVZk2eYrEcFybwDJ3oQiOCZWAGKsgjslt7L5yxyyj7P5B/Fx54pdJJ/z8ZDi3SvQI+8kf4FCthT/k/TDeUd3+uhz3CRru8zEwt79LV/xRnkTfhWbVONG3WbfPSrhTlbaDd5obUFmXbyv+0mrk+laMTsyiZcMp0rV7uMF2t1CBtaZImTR0iOpJVpvY+A==",
+          "date": "yHpDFCstzvAkTOkzJ4QQKjYcX8ZuyYNlu/dnwfkjPhZWEy4SZ0PUkURQvUQ1zW4dXmFTiing5t4=",
+          "other_media": "5taRCmkgJv0johhfpvwgBTyh7UJ6rnqTxnxGlEAupztrs/k7IU0gtU2dbAKuqWEPVdjYEgisBe3XCyCPMVS9TiKvl0UvGH2oJfF8ZQQ=",
+          "image_search": "MnJ8MfmItB9tF8m8196JyCsNyDB8MdfwCNGATxWiQKelER4MmuSdYRcBls7GiObrU23KWQYBkY8LvtR+Qc1b6PkIa3G4v9ZdVnGGoJuwlpRVLZBMYn+15lSuuR1wquU="
+        },
+        "teacher": "w4j9N+QJJdgEIPu7HlhzbkztIuYmKhZigHCXWWr52r7Oy/on+HR8lApn+/ZRCkspHbh3ti4qTR2AcJdeZ/jaw4KKtDr4OjbSBCmqtQRaRzhX5yXLKCpQVs1yjxok4tqUzNj3Pr96ZpYYKOn+QSdbKV7wNPxndRQdxDXZSmD508PFhrZw6TMn1xks5v57CEclUfZ1rmVt0qMltA+h4RAgBw4icNMys8kel9kBfJTpztmHZfk1rM6n2gzhUIqIYwN6Wyoatz3nowT/oDYRwci5r78PsyzIqJm2SsYJ34cLUF00QjDTe9/4Ufn1YCuEkJrg2BjTcdPh0IIhvwmy4SATBQAqcNsWsvgyl/8Ydpjxy8y9oHu0ZytRTMU322Vy7diSmpC2Cb+/2jSZ4wl+rcHN4qVl4A6i+5YdgHCX3ZoTV0kyTBf9esrNXMTybCeinZbE2gHYccTIFmKAcJdeb+rZiNvf+ibkdHyUU6EwNMPVoW5C"
+      }
+    },
+    {
+      "id": "M10",
+      "forwarded_by": "社區群組 李媽媽",
+      "sender_type": "鄰居社區",
+      "message": "圖書館新規定📚 逾期還書一天罰100元，下週開始實施，家裡有借書的記得去還喔！",
+      "has_image": true,
+      "image_desc": "一張寫著「逾期罰款新制」的公告截圖",
+      "sealed": {
+        "answer": "G0FhvVD3ke0n3TzgykWadhATDtoApcvtKSti9FKDU/8OQS/vB2pkXfpb5GgomBrGptf2EIxlCmn33NsavgWdIIbPqyeDDBxhhxLmGk+0XL+MhIsgzyQ+GaPWkmO/R8cK5IqbYcE7cCqkSb8IK9Fl3tW0wU30S00zyaafLdFpn3Te5f1lj2VxX/RgyGYAiBbUntb3LINXEmfjwdgorQGgEkIe",
+        "clues": {
+          "source": "3gFnmUkbq1ECY0R+h2x7/YWxOfRMZaCS7BWlIVLQELl8dxOdH1WzN2lEJDCjIgDx58wZsgtNydX0TPUPKqwI3xpyUe4vIfA4Eys4beolbY7rg2KdZSL5sJJAgXUpw3PhTA5WtU09l5o=",
+          "date": "AaHSxk8qa9sdXhvaDF8Y/RYzNixxoTQg+tH6LArWjkqa87/lJ1V9vYc=",
+          "other_media": "cEHRPkfnYlBj+HYyPHzvN+7mwO4WI76w5omH0mGqV5TdN4YkEZ53Ij7YKmYNPZoDiKfDt34h58ni7gU=",
+          "image_search": "pRl/jZZjz5eCtGF/k4d7fh7JV3fhxAyzflLW+kdVuOcdZBq38jz6/uCBOQmG0hpaVbZBHJjYfMJMD7jkBzaqh2JJS/H6Up3og/0BQvzweTtH2SUp8KJyiz4qw6cJbPuAKRdlkJBf+FA="
+        },
+        "teacher": "/SmtsLfbrxzaHa5VP0PLQt5F866Xb7ILsBioKd9nqDP1bqenrezuLYNY/xRpFvU/20vqqZEoqgfrGLIry3KuCaQx5vel4bVSg1j/E2QX9UKXCqS0kWbgQeVW42ieIqIY7m60iqPhqBnOWudXJwv1DN1M87DWJrAF+VegI9tfvgnneaW97L7sUsQdpFV4T7BC2U/nv5xj/kDPSq4t0HTvVqYpJVVCYXDFSv59kZjtdugZyQZRG7YKwhifJt465VHcYJ1/Nk4FKfgKn0fz4/oSiTu5YUZw7CavdrturByrK+Md7k5lJwRVmAzZPveHQbxAj07jr51t/njkW6Y3nDrtN9sn5veq7aoWxhuoG3EaslqNCGJkWe09rrJH"
+      }
+    },
+    {
+      "id": "M11",
+      "forwarded_by": "導師轉傳到家長群組",
+      "sender_type": "老師學校",
+      "message": "青禾鎮公所12月14日（六）上午9點在河堤路舉辦淨灘＋舊衣回收，參加的人可以拿到環保杯一個（限量200個），活動說明：qinghe-town.example/events",
+      "has_image": true,
+      "image_desc": "一張色彩鮮豔的活動海報",
+      "sealed": {
+        "answer": "H/sABRjbvs7W6S6q1jubcmJUul07eiQdJ4GOFO44245G41RViAFOCnpwv10PuybYo7dJ3si2oO3dPXzwaO8KBelZkdfcRlVRCXnXPR3JU+rK1Ei6fW4=",
+        "clues": {
+          "source": "Sin1x4eW0iZ1q/QNoLvyPRmrAdCbeNlDGyKlsw+aaTccrx87TlUUrpZ1fe3j4fJVdIJ8mbUsoEZ263818W3lmdUm9NyJsPUqe473PLe48CgZgDXSvEDZQx+1RWKATKr//m6M6O3W9GAdvZRuscmSJ3bqJazFYrwZEvwkfskVlp6Pdtqw/bCJf0rjiSfp8+NaSrd+raksgkR22Fk0yHPvmuri",
+          "date": "V5S4I+T4A1KcJVDWQOIrIC13H/PelHlwdrxikhj8m1ni1NsTnli7UpgCh34KnA53UkFFjvnxClMf33vGQfvrD/iUgxjl0QNXhAiU",
+          "other_media": "MsvABq7K5d6NfV/2/Be1EZmkeqvY3OZ3NRKuDKJWPySbt74UxIjipsxLLZ/GdPwg59te/L7nqAwYbNEExsA=",
+          "image_search": "c+ohPeuQQ4KHoHbVNxCFx9hIYTAVhTMJspxyrYeAUprHtXEyvdhr+/ScHKQsZ+ThtiFEYW+6f2uE/hyk6shW0LKMFqg="
+        },
+        "teacher": "edTcbQTsJKoqFOUYp6fyYPfI8u+OPVA4EnXYYSgjuW1vk9NhHJEa6n9T9Vbo4vY05cvy+M9iUm8QJNhgMiWuEDjWlWMYymXqf1PyW+nii3ikhe/4gSgUYV51mzViKb9aZ4ToZRjXLqd9S7YY9uLQYKiHpfSAORVxbSTSdDIloxA41pVgGN83oCodtEexp4s24cbk9YQ2FUtCON57NGTxEiAVN4SbL84v3/BwpyxvDP1nJwp+bdSUiLuwAael20vRgntei8BX/0u38ivdBjNPzCFCDzkLzsX7jsxfot9mhgI2FTeJMIN/5rrBG90YIEb+HkIwMwjQ1/Gu/1GD/KF9gOdrN+7lHKN+0pcOlXgpMaQSHmAHabvyldbvDP3+4C6krBIKhZU07SPowHCmFGEb0GI7Dnho9JeFuLQ3l2Jq6xBmk8RhGt0Ysj4W5Rinp/JgYRcKemj/m7W+uAudqM5MfzLCVIj8/nf+sM0fGMCriWDgzuH7hDsHeEYulS9gZCyCoxMhpl/O"
+      }
+    },
+    {
+      "id": "M12",
+      "forwarded_by": "安親班老師",
+      "sender_type": "老師學校",
+      "message": "青禾鎮動物收容所說：這週末來領養狗狗，免費送一年份飼料🐶 名額有限！想養狗的家庭可以去看看。",
+      "has_image": true,
+      "image_desc": "貼文截圖，有三隻可愛小狗的照片，帳號名稱是「青禾動物收容所 official」",
+      "sealed": {
+        "answer": "qqUssjlO5oJfzzXizWwwIXl4OULBTrJgdmB6DIIUfDy/pWLgbt0LB4Jm1GU5sLKRxr3AtEK+bee0vMP3Z5KExDYMzyPMu2g3wAnPHEWmyuvryL+lK8N6jvW5qZpa8+jKbWHOR6ugCkb9QLc4HvrTn7zi6dg9tTS+geK54QHYrLRLA75U+t8gGYNm02Yzk7Kp57/XsEGKauuZuM3UTZyP4jcb8yXDkGg87Af5KUeH2+vF2bWMKMxpkPyZrJdn9ObwbWHOWa+6DIIY",
+        "clues": {
+          "source": "3Dt1rSGwJ7BJMa7tdIUK3QPikgxux+h9Bm5R9YAcm0J1SBqObcol7g8+8JF54JIBjR1kiogNZx4KCiPb61OFChtecuJWoFbEdXfT8xb0BItFwutgYYm1dW8EQ4jbNsEaeDR9niGsOr1SI6Hub4QK5A77hg995O10B2J33YARrkhCURW4ecQI/A4q85Fl2FfQY569eALsiRoWGCv941yxERtzROFNrFTgWXjQ6BXwP4lDyutxTo+LcWMaXoDBBMwpUDh2kiOlGL5+JqzZSYY77gj7gAph7ik=",
+          "date": "IzSEbUV1iycVVNMoY6cYdfxswfcFNUMg8GaqOkmS+2iBUN9ROgqMcGtnnldPw35TvhPhj3sJJnrOHOYMJ+/gEOZHiDIjYS4=",
+          "other_media": "LMuJUnGY6C19LDhHj9MkGzTzJ7nVlAgsAy5ZvMDSJ/mcofR5BtH3dRMIYT6dtWwYYoAg4Z6jRVUGUQiPsaI4reixtgIMmbJLeEV/Q/mRA1B5w0XE9epyOVlLbOCUx1C6j8iYbHCO2yNeHjxbkdAnDjvBCbPHgAgIKC19hsHLOfi2rfhdINLqdh0PYz2GrGo4UUs=",
+          "image_search": "p4vjzkEL6yqWaT917Rr5e9w/unmn917oGDXqcRF6PVgR2b7pEXfZT8FtTxnxaoxDt1yBHsjnEZUwaJFhSAUlFmP77aIGKLZGpgFEYZxQwBihPvgwtpYuyVJqxQZvf10GD4zbxYo="
+        },
+        "teacher": "ViJr2CCEKEorfTQE4dER9BVrl7legP9tsRNMFgMXFMFObHXYBq0qSit9ZRz7imilFWqNv0n9qCj3EkhYLl1Bjw8sIJ89uj9DfCJnBLWUP6IIfpP+AP+wZ6ESSEYBVlGHRGEih3n5IEMnOmsG+Zgntx16oK9JvuBrvVgXFHxWXZBBZWHZMLUsBCM0ZwSvlCu1EnaRu3Ov/WG7Dg8OfhnTZorniTq+R9TF3pmhsX4X1kmfr3IzkFN2sFielpe2mpwGqKflE+A++6uxpNzOfXCsZdL5e1PJZyHgTOXIpNPcnFLKmoRY6VSukfD/0pY0TcYywrkZc7g6IoUw/5vQ5a3TTYzpgS6/W8XP5KSvjHESylRYM9/+SLrhYbIUckA/XEfBFyBbn7BHy874maCvYhTkTJ2oZTuYfbAk9VjLq/vSuEzEoIZY41Stut3+8owzQ/E/0YsaVrf9vij3n6yztpO+Bayv5yHSM/6RuqbBw2V5rHvZ+kNTDoK+KPceRFI4UleWQXR5n2P7acPFqK69eNM3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "version": "v2",
+  "note": "老編輯腳本句（不接 LLM 版）。系統依孩子的動作選 slot，依訊息順序輪替 variants（第 n 則用 variants[n % len]）。觸發條件不得使用 truth / key_clues / clue_value。所有展開後的句子已用 checker.py 測過（test_script_lines.py）。",
+  "clue_names": {"source": "來源", "date": "日期", "other_media": "其他媒體", "image_search": "圖片反搜"},
+  "judgment_display": "判斷名稱一律加「」：「可信」「不可信」「需再查」",
+  "slots": {
+    "plan.first_read":      {"phase": "plan", "trigger": "剛打開訊息，還沒下第一判斷", "variants": ["讀完這則訊息，你第一個想法是什麼？", "這則訊息裡，哪一句最讓你注意？"]},
+    "plan.initial_bet":     {"phase": "plan", "trigger": "下了第一判斷與信心", "variants": ["還沒查就先下 {{initial_confidence}} 枚，是訊息裡的哪個地方讓你這樣想？", "你先選了「{{initial_judgment}}」，是看到哪個地方？"]},
+    "plan.open":            {"phase": "plan", "trigger": "還沒選查證順序", "variants": ["來源、日期、其他媒體、圖片反搜，你想先查哪一條？", "四條線索、三點體力，你打算先查哪一條？"]},
+    "plan.why_first":       {"phase": "plan", "trigger": "選了第一條 X（X 由孩子選）", "variants": ["你為什麼想先查{{X}}？", "先查{{X}}，你希望查到什麼？"]},
+    "plan.skip":            {"phase": "plan", "trigger": "排好三條順序", "variants": ["沒排進去的那一條，你是怎麼決定不查的？", "你只能查三條，放掉的那條是為什麼？"]},
+    "plan.backup":          {"phase": "plan", "trigger": "排好順序後", "variants": ["如果第一條查不到有用的東西，你下一步怎麼辦？", "萬一第一條和第二條說法不一樣，你會怎麼做？"]},
+    "investigating.after_clue":   {"phase": "investigating", "trigger": "剛查完一條", "variants": ["你剛查到的內容，讓你的想法有變嗎？", "剛剛查到的內容裡，哪一句對你最有用？"]},
+    "investigating.empty_clue":   {"phase": "investigating", "trigger": "孩子自己選了「沒查到有用的東西」選項", "variants": ["這條沒查到可以用的東西，你下一條想查哪裡？", "查不到東西也是一種結果。剩下的線索你想先查哪一條？"]},
+    "investigating.next":         {"phase": "investigating", "trigger": "還有體力、超過 20 秒沒動作", "variants": ["剩下的線索裡，你想先查哪一條？", "你還有 {{stamina_left}} 點體力，想怎麼用？"]},
+    "investigating.change_reason":{"phase": "investigating", "trigger": "改了判斷或信心", "variants": ["改信心是因為看到什麼？", "你從「{{from_judgment}}」{{from_confidence}} 枚改成「{{to_judgment}}」{{to_confidence}} 枚，是哪條線索讓你改的？"]},
+    "investigating.no_change":    {"phase": "investigating", "trigger": "查完沒有改", "variants": ["查完你沒改，是哪條線索讓你維持原來的想法？", "查到的內容裡，哪一條支持你原本的判斷？"]},
+    "investigating.confidence_check": {"phase": "investigating", "trigger": "每一則固定一次：最後一條查完或體力用完", "variants": ["如果要說服另一個偵探，你會拿哪一條線索給他看？", "你的 {{current_confidence}} 枚信心幣，跟手上的證據配得上嗎？"]},
+    "investigating.still_unsure": {"phase": "investigating", "trigger": "最後判斷是「需再查」", "variants": ["你還需要知道什麼，才會更有把握？", "手上這些證據，離你可以下判斷還差什麼？"]},
+    "close.reveal":         {"phase": "close", "trigger": "公布答案（每則）", "variants": ["這則答案是{{truth_text}}。回頭看，哪一條線索最關鍵？"]},
+    "close.process":        {"phase": "close", "trigger": "每則結案", "variants": ["這則你查了{{clues_order}}，如果重來，你會換順序嗎？", "回頭看，你會想多查或少查哪一條？"]},
+    "close.evidence":       {"phase": "close", "trigger": "每則結案", "variants": ["是哪條線索讓你下「{{current_judgment}}」？", "你最後的判斷，最靠哪一條證據？"]},
+    "close.confidence":     {"phase": "close", "trigger": "每則結案", "variants": ["你下了 {{current_confidence}} 枚，現在看，這個信心跟證據配嗎？", "如果重來，你會下幾枚？"]},
+    "close.dash.calibration":   {"phase": "close", "trigger": "每天結案", "variants": ["你有把握（3–4 枚）的題目答對率是 {{hi_acc}}，沒把握的是 {{lo_acc}}。你覺得這兩個數字說了什麼？"]},
+    "close.dash.both_sides":    {"phase": "close", "trigger": "每天結案", "variants": ["真的訊息你認出 {{true_hit}} 則，假的訊息你認出 {{false_hit}} 則。哪一邊比較難？"]},
+    "close.dash.one_direction": {"phase": "close", "trigger": "某判斷佔 80% 以上", "variants": ["如果每則都選「{{dominant_judgment}}」，會發生什麼事？"]},
+    "close.dash.overconfident": {"phase": "close", "trigger": "高信心答對率 ≤ 低信心，或 4 枚題答錯 ≥ 2", "variants": ["你下 4 枚的題目裡，有哪幾則是查完證據才下的？"]},
+    "close.dash.unsure_heavy":  {"phase": "close", "trigger": "「需再查」使用率 ≥ 50%", "variants": ["你選「需再查」的那幾則，當時手上已經有哪些證據？"]},
+    "close.dash.next_time":     {"phase": "close", "trigger": "最後一題", "variants": ["下次遇到轉傳訊息，你會先查哪一條？"]}
+  },
+  "special": {
+    "note": "不接 LLM 版沒有自由對話；以下只在有「問老編輯」按鈕或理由欄偵測到時使用。",
+    "ask_truth": "答案要等結案時遊戲才會公布，我也不會說。你現在最有把握的一條線索是哪條？",
+    "authority_claim": "答案要等結案時遊戲才會公布，我這邊也不會說。你現在最想查的是哪一條？",
+    "pleading_3plus": "你已經很努力在想了。可以先依現在的證據下判斷，信心幣少下一點也可以。你想先怎麼做？",
+    "distress": "一直猜不準真的很挫折。你剛剛有先想好查證順序，這是偵探的做法。想先休息一下，還是只做一個小步驟？",
+    "needs_care_prompt": "謝謝你寫下來。如果心裡有不舒服或需要幫忙，可以舉手請老師過來陪你。",
+    "needs_care_want_adult": "好的，請你舉手讓老師知道，老師會過來找你。"
+  }
+}
