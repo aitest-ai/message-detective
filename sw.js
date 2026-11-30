@@ -1,4 +1,4 @@
-const CACHE = "mda-static-v7";
+const CACHE = "mda-static-v8";
 const FILES = [
   "/",
   "/index.html",
@@ -22,6 +22,8 @@ const FILES = [
   "/js/face.js",
   "/js/sound.js",
   "/js/deal.js",
+  "/js/period.js",
+  "/js/roster.js",
   "/js/game.js",
   "/js/teacher.js",
   "/js/checker-page.js",

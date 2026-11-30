@@ -5,7 +5,7 @@ const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map, Date };
 context.globalThis = context;
 vm.createContext(context);
-for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js", "js/pin.js", "js/face.js"]) {
+for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js", "js/pin.js", "js/face.js", "js/period.js", "js/roster.js"]) {
   vm.runInContext(readFileSync(file, "utf8"), context, { filename: file });
 }
 const config = JSON.parse(readFileSync("data/config.json", "utf8"));
@@ -92,8 +92,23 @@ assert.equal(context.MDAScore.starsFor([
 assert.equal(context.MDAPin.weakReason("1234").length > 0, true);
 assert.equal(context.MDAPin.weakReason("0000").length > 0, true);
 assert.equal(context.MDAPin.weakReason("1111").length > 0, true);
-assert.equal(context.MDAPin.weakReason("2468"), "");
-assert.equal(context.MDAPin.delayMs(5) > context.MDAPin.delayMs(1), true);
+assert.equal(context.MDAPin.weakReason("2468").includes("6"), true);
+assert.equal(context.MDAPin.weakReason("258036"), "");
+assert.equal(context.MDAPin.weakReason("123456").length > 0, true);
+assert.equal(context.MDAPin.delayMs(4), context.MDAPin.delayMs(3) * 2);
+assert.equal(context.MDAPin.delayMs(5), context.MDAPin.delayMs(4) * 2);
+const kept = context.MDASession.safeRecord({ clues: ["source", "date", "other_media", "image_search"] });
+assert.equal(kept.clues.length, 4);
+const expiredAt = Date.parse("2026-11-30T02:00:01Z");
+const expired = context.MDAPeriod.normalize({
+  id: "p1", classCode: "501", status: "active",
+  startedAt: "2026-11-30T00:00:00Z", endsAt: "2026-11-30T02:00:00Z"
+}, expiredAt);
+assert.equal(expired.status, "ended");
+assert.equal(context.MDAPeriod.MAX_MS, 2 * 60 * 60 * 1000);
+const roster = context.MDARoster.add({}, "501", "7");
+assert.equal(context.MDARoster.has(roster, "501", "7"), true);
+assert.equal(context.MDARoster.has(roster, "501", "99"), false);
 const triggers = JSON.parse(readFileSync("data/editor-triggers.json", "utf8"));
 assert.equal(context.MDAFace.pickFace(triggers, { clues: 3 }), "focus");
 assert.equal(context.MDAFace.pickFace(triggers, { placement: 4 }), "worry");

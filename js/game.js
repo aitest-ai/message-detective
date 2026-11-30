@@ -16,6 +16,8 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   const MDASound = globalThis.MDASound;
   const MDADeal = globalThis.MDADeal;
   const MDAPin = globalThis.MDAPin;
+  const MDAPeriod = globalThis.MDAPeriod;
+  const MDARoster = globalThis.MDARoster;
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -34,6 +36,8 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   let day2Ready = false;
   let rev = 0;
   let writeQueue = Promise.resolve();
+  let grading = false;
+  const CABINET_MAX = 3;
   let reduceMotion = false;
 
   function freshDraft() {
@@ -68,12 +72,13 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       if (!reload) sessionStorage.removeItem("mda.live");
       if (reload && sessionStorage.getItem("mda.live") === "1") {
         const who = String(sessionStorage.getItem("mda.who") || "").split("\n");
-        const mine = await sessionsFor(who[0] || "", who[1] || "");
+        const period = MDAPeriod.live(MDAStore, config.storageKeys, who[0] || "", Date.now());
+        const mine = await sessionsFor(who[0] || "", who[1] || "", period && period.id);
         const picked = pickSession(mine);
-        if (picked && await passMatches(who[2] || "", picked)) {
+        if (picked && period && picked.periodId === period.id && await passMatches(who[2] || "", picked)) {
           session = picked;
           day2Ready = Boolean(session.day === 1 && session.phase === "day" && !mine.some(function (item) { return item.day === 2; }));
-        }
+        } else if (who[0]) blockMessage = period ? "" : "這一節已經結束。";
       }
     } catch (err) {
       loadError = "題庫讀取失敗。請用網址開啟，不要直接點開檔案。";
@@ -140,7 +145,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return job;
   }
 
-  async function sessionsFor(classCode, code) {
+  async function sessionsFor(classCode, code, periodId) {
     const history = MDAStore.readJson(config.storageKeys.history, []);
     const current = MDAStore.readJson(config.storageKeys.current, null);
     const list = [];
@@ -151,6 +156,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     for (let i = 0; i < list.length; i += 1) {
       const item = list[i];
       if (!item || item.classCode !== classCode || item.code !== code || seen.has(item.sessionId)) continue;
+      if (periodId && item.periodId !== periodId) continue;
       if (!(await verifyState(MDASession.canon(item), item.mac))) continue;
       seen.add(item.sessionId);
       out.push(item);
@@ -305,7 +311,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("p", { class: "help", text: "1 到 3 位數字。不要填姓名。" }),
         el("label", { for: "pass-code", text: "小暗號" }),
         el("input", { id: "pass-code", class: "text-input", type: "password", inputmode: "numeric", maxlength: "2", autocomplete: "off" }),
-        el("p", { class: "help", text: "自己定兩位數字。換人或想看進度時要再輸入。這不是嚴密的密碼，只避免直接打開別人的稿。" }),
+        el("p", { class: "help", text: "座號要在老師事先建好的名單裡。小暗號是兩位數字，換人或想看進度時要再輸入。這不是嚴密的密碼。" }),
         startError ? el("p", { class: "alert", role: "alert", text: startError }) : null,
         blockMessage ? el("p", { class: "alert", text: blockMessage }) : null,
         el("button", { class: "primary", type: "submit", text: "進入編輯部" })
@@ -421,7 +427,9 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("button", { class: "choice", type: "button", "data-act": "judge", "data-arg": "c3", text: "先壓著" })
       ]));
     }
-    main.push(el("button", { class: "ghost", type: "button", "data-act": "park", text: "放進待查櫃" }));
+    const parkedCount = Object.keys(session.parked || {}).length;
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "park", text: "放進待查櫃（" + parkedCount + "/" + CABINET_MAX + "）" }));
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" }));
     if (Object.keys(session.parked || {}).length) main.push(el("button", { class: "ghost", type: "button", "data-act": "show-cabinet", text: "打開待查櫃" }));
     main.push(noteBox());
     return el("div", { class: "shell", "data-screen": "play", "data-stage": draft.stage, "data-item": item.id }, [
@@ -451,9 +459,11 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       topbar(),
       el("main", { class: "main" }, [
         el("h1", { text: "待查櫃" }),
-        el("p", { text: "先擱著的稿在這裡。拿回來不會重算已經查過的線索。" }),
+        el("p", { text: "最多放 " + CABINET_MAX + " 則。這一章結束時，還沒處理的稿會當成先壓著。" }),
+        el("p", { "data-cabinet-count": String(Object.keys(session.parked || {}).length), text: "現在 " + Object.keys(session.parked || {}).length + " / " + CABINET_MAX + " 則。" }),
         list,
-        el("button", { class: "primary", type: "button", "data-act": "close-cabinet", text: "回到現在這則" })
+        el("button", { class: "primary", type: "button", "data-act": "close-cabinet", text: "回到現在這則" }),
+        el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" })
       ])
     ]);
   }
@@ -566,8 +576,23 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       render();
       return;
     }
+    const roster = MDARoster.read(MDAStore, config.storageKeys);
+    if (!MDARoster.has(roster, classCode, code)) {
+      startError = "這座號不在老師的名單裡。";
+      session = null;
+      render();
+      return;
+    }
+    const period = MDAPeriod.live(MDAStore, config.storageKeys, classCode, Date.now());
+    if (!period) {
+      const known = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+      startError = known ? "這一節已經結束，不能再開始或繼續。" : "老師還沒開始這一節。";
+      session = null;
+      render();
+      return;
+    }
     startError = "";
-    const mine = await sessionsFor(classCode, code);
+    const mine = await sessionsFor(classCode, code, period.id);
     const existing = pickSession(mine);
     if (existing) {
       if (!(await passMatches(pass, existing))) {
@@ -577,12 +602,12 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         return;
       }
       session = existing;
-      day2Ready = Boolean(existing.day === 1 && existing.phase === "day" && !mine.some(function (item) { return item.day === 2; }));
+      day2Ready = Boolean(existing.day === 1 && existing.phase === "day" && !mine.some(function (item) { return item.day === 2 && item.periodId === period.id; }));
       markLive(pass);
       render();
       return;
     }
-    if (leftover(classCode, code)) {
+    if (leftover(classCode, code, period.id)) {
       blockMessage = "這筆紀錄對不上，不能打開，也不能重做。";
       render();
       return;
@@ -593,7 +618,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       : daysFromDeal(seed);
     const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
     session = {
-      version: 5, classCode: classCode, code: code, passSalt: salt, passHash: await digest(salt + ":" + pass),
+      version: 5, classCode: classCode, code: code, periodId: period.id, passSalt: salt, passHash: await digest(salt + ":" + pass),
       day: 1, sessionId: "s" + hex(crypto.getRandomValues(new Uint8Array(4))), seed: seed,
       startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
       chapter: 0, step: 0, itemIds: drawn.day1.slice(), staminaLeft: config.dayStamina,
@@ -611,12 +636,14 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return { day1: dealt.days[0] || [], day2: dealt.days[1] || [] };
   }
 
-  function leftover(classCode, code) {
+  function leftover(classCode, code, periodId) {
     const history = MDAStore.readJson(config.storageKeys.history, []);
     const current = MDAStore.readJson(config.storageKeys.current, null);
     const list = history.slice();
     if (current) list.push(current);
-    return list.some(function (item) { return item && item.classCode === classCode && item.code === code; });
+    return list.some(function (item) {
+      return item && item.classCode === classCode && item.code === code && item.periodId === periodId;
+    });
   }
 
   function markLive(pass) {
@@ -626,13 +653,15 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
 
   async function beginDayTwo() {
     if (!session || session.day !== 1 || session.phase !== "day") return;
-    const mine = await sessionsFor(session.classCode, session.code);
+    const period = MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now());
+    if (!period || period.id !== session.periodId) return;
+    const mine = await sessionsFor(session.classCode, session.code, period.id);
     if (mine.some(function (item) { return item.day === 2; })) return;
     const day1 = mine.find(function (item) { return item.day === 1; }) || session;
     const drawn = messages().length === 12 ? await splitDays(messages(), day1.seed) : daysFromDeal(day1.seed);
     const pass = String(sessionStorage.getItem("mda.who") || "").split("\n")[2] || "";
     session = {
-      version: 5, classCode: day1.classCode, code: day1.code, passSalt: day1.passSalt, passHash: day1.passHash,
+      version: 5, classCode: day1.classCode, code: day1.code, periodId: day1.periodId, passSalt: day1.passSalt, passHash: day1.passHash,
       day: 2, sessionId: "s" + hex(crypto.getRandomValues(new Uint8Array(4))), seed: day1.seed,
       startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
       chapter: 0, step: 0, itemIds: drawn.day2.slice(), staminaLeft: config.dayStamina,
@@ -669,10 +698,63 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     session.staminaLeft -= 1;
   }
 
+  function saveCurrentDraft() {
+    const item = currentItem();
+    if (!item || recordFor(item.id)) return;
+    const draft = session.draft || {};
+    session.parked[item.id] = {
+      opened: draft.opened || {},
+      pendingJudgment: draft.pendingJudgment || null,
+      placement: draft.placement || null
+    };
+  }
+
+  function markUnfinishedAsHeld() {
+    idsOfChapter().forEach(function (id) {
+      if (recordFor(id)) return;
+      const item = messages().find(function (row) { return row.id === id; });
+      const parked = session.parked[id] || {};
+      const opened = parked.opened || (currentItem() && currentItem().id === id ? (session.draft.opened || {}) : {});
+      session.records.push(MDASession.safeRecord({
+        itemId: id,
+        claim: item ? item.message : "",
+        order: session.itemIds.indexOf(id),
+        clues: Object.keys(opened),
+        firstJudgment: "c3",
+        firstConfidence: 0,
+        finalJudgment: "c3",
+        finalConfidence: 0,
+        reasons: []
+      }));
+      delete session.parked[id];
+    });
+  }
+
   async function submit(judgment, confidence) {
+    if (grading) return;
+    const item = currentItem();
+    if (!item || recordFor(item.id)) return;
+    grading = true;
+    session.draft.stage = "grading";
     pushRecord(judgment, confidence);
-    const next = goNextOrChapter();
-    if (next === "chapter") await finishChapter();
+    try {
+      const next = goNextOrChapter();
+      if (next === "chapter") await finishChapter();
+    } finally {
+      grading = false;
+    }
+  }
+
+  async function endChapter() {
+    if (grading || !session || session.phase !== "play") return;
+    grading = true;
+    session.draft.stage = "grading";
+    try {
+      markUnfinishedAsHeld();
+      await finishChapter();
+    } finally {
+      grading = false;
+    }
   }
 
   function sendNote() {
@@ -706,7 +788,14 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       return;
     }
     if (act === "handoff") { handoff(); return; }
-    if (!session) return;
+    if (!session || grading) return;
+    const periodNow = MDAPeriod.live(MDAStore, config.storageKeys, session.classCode, Date.now());
+    if (!periodNow || periodNow.id !== session.periodId) {
+      blockMessage = "這一節已經結束，不能再繼續。";
+      session = null;
+      render();
+      return;
+    }
     const draft = session.draft;
     if (act === "ready") {
       if (session.phase !== "brief") return;
@@ -730,7 +819,14 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       if (session.phase !== "play") return;
       const item = currentItem();
       if (!item || recordFor(item.id)) return;
-      session.parked[item.id] = { opened: draft.opened, pendingJudgment: draft.pendingJudgment };
+      const parkedCount = Object.keys(session.parked || {}).filter(function (id) { return id !== item.id; }).length;
+      if (parkedCount >= CABINET_MAX) {
+        draft.message = "待查櫃最多放 3 則。";
+        await flushNow();
+        render();
+        return;
+      }
+      session.parked[item.id] = { opened: draft.opened, pendingJudgment: draft.pendingJudgment, placement: draft.placement };
       const next = nextUnfinished();
       if (next >= 0 && session.itemIds[next] !== item.id) {
         session.step = next;
@@ -747,12 +843,17 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     } else if (act === "resume-park") {
       const parked = session.parked[arg];
       if (!parked) return;
+      const current = currentItem();
+      if (current && current.id !== arg && !recordFor(current.id)) saveCurrentDraft();
       session.step = session.itemIds.indexOf(arg);
       session.draft = freshDraft();
       session.draft.stage = "desk";
       session.draft.opened = parked.opened || {};
       session.draft.pendingJudgment = parked.pendingJudgment || null;
+      session.draft.placement = parked.placement || null;
       delete session.parked[arg];
+    } else if (act === "end-chapter") {
+      await endChapter();
     } else if (act === "next-chapter") {
       if (session.phase !== "chapter") return;
       const last = (session.chapter + 1) * config.chapterSize >= session.itemIds.length;

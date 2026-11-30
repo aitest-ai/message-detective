@@ -1,7 +1,7 @@
 (function (root) {
   function weakReason(pin) {
     const text = String(pin || "");
-    if (!/^\d{4,8}$/.test(text)) return "PIN 要是 4 到 8 位數字。";
+    if (!/^\d{6,8}$/.test(text)) return "PIN 至少要 6 位數字，最多 8 位。";
     if (/^(\d)\1+$/.test(text)) return "不能每一位都相同。";
     const digits = text.split("").map(function (ch) { return Number(ch); });
     let up = true;
@@ -16,11 +16,10 @@
 
   function delayMs(fails) {
     const n = Number(fails) || 0;
-    if (n <= 1) return 2000;
-    if (n === 2) return 5000;
-    if (n === 3) return 15000;
-    if (n === 4) return 60000;
-    return 300000;
+    if (n <= 3) return 2000;
+    let delay = 2000;
+    for (let i = 3; i < n; i += 1) delay *= 2;
+    return Math.min(delay, 300000);
   }
 
   function readBox(store, key) {

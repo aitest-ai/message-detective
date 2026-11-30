@@ -24,6 +24,8 @@
     "checkerLog": "mda.checkerLog.v3",
     "pin": "mda.pin.v3",
     "pinShadow": "mda.pinb.v3",
-    "sound": "mda.sound.v3"
+    "sound": "mda.sound.v3",
+    "roster": "mda.roster.v3",
+    "periods": "mda.periods.v3"
   }
 }

@@ -5,7 +5,7 @@
       itemId: record.itemId || "",
       claim: record.claim || "",
       order: Number(record.order || 0),
-      clues: (record.clues || []).slice(0, 3),
+      clues: (record.clues || []).slice(0, 4),
       firstJudgment: record.firstJudgment || "",
       firstConfidence: Number(record.firstConfidence || 0),
       finalJudgment: record.finalJudgment || "",
@@ -56,7 +56,8 @@
       trust: session.trust == null ? null : Number(session.trust),
       parked: session.parked || {},
       reveals: session.reveals || {},
-      pinEcho: session.pinEcho || null
+      pinEcho: session.pinEcho || null,
+      periodId: session.periodId || ""
     });
   }
 
@@ -76,7 +77,7 @@
       var coin = Number(record.finalConfidence);
       if (!(coin >= 1 && coin <= 4)) return "coin";
       var clues = record.clues || [];
-      if (clues.length > 3) return "stamina";
+      if (clues.length > 4) return "stamina";
       for (var c = 0; c < clues.length; c += 1) {
         if (!cluesOk[clues[c]]) return "clue";
       }

@@ -9,6 +9,9 @@ import { openField, verifyState } from "./codec.js";
   const MDAGrade = globalThis.MDAGrade;
   const MDACsv = globalThis.MDACsv;
   const MDAPin = globalThis.MDAPin;
+  const MDACodes = globalThis.MDACodes;
+  const MDAPeriod = globalThis.MDAPeriod;
+  const MDARoster = globalThis.MDARoster;
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -18,6 +21,7 @@ import { openField, verifyState } from "./codec.js";
   let notice = "";
   let mode = "loading";
   let askClear = false;
+  let rosterClass = "501";
   let loadError = "";
 
   function boot() {
@@ -123,9 +127,9 @@ import { openField, verifyState } from "./codec.js";
   function setupBox() {
     return el("section", { class: "panel" }, [
       el("h1", { text: "教師頁" }),
-      el("p", { text: "第一次使用請設定 4 到 8 位數字 PIN。不要用 0000、1111、1234 這類。這只擋得住孩子亂點，不是真正的資安保護。" }),
+      el("p", { text: "第一次使用請設定 6 到 8 位數字 PIN。不要用 000000、111111、123456 這類。這只擋得住孩子亂點，不是真正的資安保護。" }),
       el("label", { for: "pin-new", text: "新 PIN" }),
-      el("input", { id: "pin-new", class: "text-input", type: "password", inputmode: "numeric", maxlength: "8", autocomplete: "new-password" }),
+      el("input", { id: "pin-new", class: "text-input", type: "password", inputmode: "numeric", maxlength: "8", minlength: "6", autocomplete: "new-password" }),
       el("label", { for: "pin-new-2", text: "再輸入一次" }),
       el("input", { id: "pin-new-2", class: "text-input", type: "password", inputmode: "numeric", maxlength: "8", autocomplete: "new-password" }),
       notice ? el("p", { class: "help", role: "status", text: notice }) : null,
@@ -162,6 +166,7 @@ import { openField, verifyState } from "./codec.js";
     return el("section", { class: "panel" }, [
       el("h1", { text: "教師頁" }),
       notice ? el("p", { class: "help", role: "status", text: notice }) : null,
+      classPanel(),
       el("p", { text: "學生在每一章結束時才看到那一章。這裡沒有全裝置永久公布。Brier 只出現在 CSV。" }),
       el("p", { text: "裝置上有 " + deviceRows.length + " 列。合併後 " + merged.rows.length + " 列，略過重複 " + merged.skipped + " 列。去重鍵是班級、場次、座號、題目。" }),
       el("div", { class: "action-row" }, [
@@ -188,6 +193,39 @@ import { openField, verifyState } from "./codec.js";
         el("a", { class: "text-link", href: "/", text: "回到學生頁" }),
         el("a", { class: "text-link", href: "/checker.html", text: "檢查器自我測試" })
       ])
+    ]);
+  }
+
+  function classPanel() {
+    const roster = MDARoster.read(MDAStore, config.storageKeys);
+    const seats = MDARoster.list(roster, rosterClass);
+    const period = MDAPeriod.get(MDAStore, config.storageKeys, rosterClass, Date.now());
+    const live = period && period.status === "active";
+    const seatList = el("ul", { class: "read", id: "roster-list" });
+    seats.forEach(function (seat) {
+      seatList.appendChild(el("li", {}, [
+        el("span", { text: "座號 " + seat }),
+        el("button", { class: "ghost", type: "button", "data-act": "remove-seat", "data-arg": seat, text: "移除" })
+      ]));
+    });
+    let status = "這一節還沒開始。";
+    if (live) status = "這一節進行中，最晚 " + period.endsAt.slice(11, 16) + "（UTC）自動結束。";
+    else if (period && period.status === "ended") status = "這一節已結束。";
+    else if (period && period.status === "revoked") status = "這一節已撤銷。";
+    return el("section", { id: "class-setup" }, [
+      el("h2", { text: "名單與這一節" }),
+      el("p", { id: "period-status", text: status }),
+      el("label", { for: "roster-class", text: "班級代號" }),
+      el("input", { id: "roster-class", class: "text-input", type: "text", inputmode: "numeric", maxlength: "4", value: rosterClass }),
+      el("label", { for: "roster-seat", text: "座號（只有數字，不填姓名）" }),
+      el("input", { id: "roster-seat", class: "text-input", type: "text", inputmode: "numeric", maxlength: "3" }),
+      el("div", { class: "action-row" }, [
+        el("button", { class: "primary", type: "button", "data-act": "add-seat", text: "加入座號" }),
+        el("button", { class: "primary", type: "button", "data-act": "start-period", text: "開始這一節" }),
+        el("button", { class: "ghost", type: "button", "data-act": "end-period", text: "結束" }),
+        el("button", { class: "danger", type: "button", "data-act": "revoke-period", text: "撤銷" })
+      ]),
+      seats.length ? seatList : el("p", { text: "這個班級還沒有座號。" })
     ]);
   }
 
@@ -360,10 +398,68 @@ import { openField, verifyState } from "./codec.js";
     else download("detective-class.csv", MDACsv.serialize(MDACsv.dedupe(deviceRows.concat(imported)).rows));
   }
 
+  function currentRosterClass() {
+    const node = document.getElementById("roster-class");
+    const value = node ? String(node.value || "").trim() : rosterClass;
+    if (MDACodes.classOk(value)) rosterClass = value;
+    return rosterClass;
+  }
+
+  function addSeat() {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    const seatNode = document.getElementById("roster-seat");
+    const seat = seatNode ? String(seatNode.value || "").trim() : "";
+    if (!MDACodes.classOk(classCode) || !MDACodes.seatOk(seat)) {
+      notice = "班級是 2 到 4 位數字，座號是 1 到 3 位數字。不填姓名。";
+      render();
+      return;
+    }
+    MDARoster.write(MDAStore, config.storageKeys, MDARoster.add(MDARoster.read(MDAStore, config.storageKeys), classCode, seat));
+    notice = "已加入座號 " + seat + "。";
+    render();
+  }
+
+  function removeSeat(seat) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    MDARoster.write(MDAStore, config.storageKeys, MDARoster.removeSeat(MDARoster.read(MDAStore, config.storageKeys), classCode, seat));
+    notice = "已移除座號 " + seat + "。";
+    render();
+  }
+
+  function startPeriod() {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    const seats = MDARoster.list(MDARoster.read(MDAStore, config.storageKeys), classCode);
+    if (!seats.length) {
+      notice = "先加入座號，再開始這一節。";
+      render();
+      return;
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(4));
+    MDAPeriod.start(MDAStore, config.storageKeys, classCode, Date.now(), "p" + hex(bytes));
+    notice = "這一節已開始，最多兩小時。";
+    render();
+  }
+
+  function closePeriod(status, message) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    MDAPeriod.setStatus(MDAStore, config.storageKeys, classCode, status, Date.now());
+    notice = message;
+    render();
+  }
+
   document.addEventListener("click", function (event) {
     const button = event.target.closest("[data-act]");
     if (!button || !config) return;
     const act = button.getAttribute("data-act");
+    if (act === "add-seat") { addSeat(); return; }
+    if (act === "remove-seat") { removeSeat(button.getAttribute("data-arg")); return; }
+    if (act === "start-period") { startPeriod(); return; }
+    if (act === "end-period") { closePeriod("ended", "這一節已結束。"); return; }
+    if (act === "revoke-period") { closePeriod("revoked", "這一節已撤銷。"); return; }
     if (act === "save-pin") { savePin(); return; }
     if (act === "unlock") { unlock(); return; }
     if (act === "wipe-all") {
