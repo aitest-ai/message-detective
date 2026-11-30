@@ -1,7 +1,7 @@
 (function (root) {
   const COLUMNS = [
     "class_code", "anon_id", "session_id", "day", "closed_at", "message_id", "order_in_day",
-    "initial_judgment", "initial_confidence", "clue_1", "clue_2", "clue_3", "stamina_used",
+    "initial_judgment", "initial_confidence", "clue_1", "clue_2", "clue_3", "clue_4", "stamina_used",
     "final_judgment", "final_confidence", "changed", "change_reason_option", "truth", "correct",
     "unsure", "coin_delta", "coins_raw", "floor_hits", "brier", "key_clue_checked",
     "editor_turns", "editor_blocked_count", "pleading_count", "frustration_flag", "needs_care",
@@ -73,6 +73,7 @@
           clue_1: clues[0] || "",
           clue_2: clues[1] || "",
           clue_3: clues[2] || "",
+          clue_4: clues[3] || "",
           stamina_used: String(clues.length),
           final_judgment: root.MDALabels.judgmentLabel(record.finalJudgment),
           final_confidence: record.finalConfidence == null ? "" : String(record.finalConfidence),

@@ -123,7 +123,9 @@ async function main() {
   await setField(page, "#pass-code", "42");
   await page.click('button[type="submit"]');
   await sleep(300);
-  if (!(await page.evaluate(() => document.body.innerText)).includes("已經結束")) fail("結束後不該能繼續");
+  const endedText = await page.evaluate(() => document.body.innerText);
+  if (!endedText.includes("大揭曉") && !endedText.includes("已經結束")) fail("結束後不該能繼續作答");
+  if (endedText.includes("開始看稿")) fail("結束後不該回到作答");
 
   await page.goto(base + "/teacher.html", { waitUntil: "networkidle0" });
   await page.waitForSelector("#pin-login");

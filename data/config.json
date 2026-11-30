@@ -26,6 +26,7 @@
     "pinShadow": "mda.pinb.v3",
     "sound": "mda.sound.v3",
     "roster": "mda.roster.v3",
-    "periods": "mda.periods.v3"
+    "periods": "mda.periods.v3",
+    "passLock": "mda.passlock.v3"
   }
 }

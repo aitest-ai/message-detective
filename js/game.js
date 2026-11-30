@@ -18,6 +18,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   const MDAPin = globalThis.MDAPin;
   const MDAPeriod = globalThis.MDAPeriod;
   const MDARoster = globalThis.MDARoster;
+  const MDAPassLock = globalThis.MDAPassLock;
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -38,6 +39,12 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   let writeQueue = Promise.resolve();
   let grading = false;
   let reduceMotion = false;
+  let livePass = "";
+  let liveChapter = [];
+  let showingFinale = false;
+  let finaleRows = [];
+  let idleTimer = 0;
+  let hideTimer = 0;
 
   function freshDraft() {
     return {
@@ -66,23 +73,16 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       helpBook = loaded[4];
       triggers = loaded[5];
       MDASound.setMuted(MDAStore.readJson(config.storageKeys.sound, "on") === "off");
-      const nav = performance.getEntriesByType("navigation")[0];
-      const reload = Boolean(nav && nav.type === "reload");
-      if (!reload) sessionStorage.removeItem("mda.live");
-      if (reload && sessionStorage.getItem("mda.live") === "1") {
-        const who = String(sessionStorage.getItem("mda.who") || "").split("\n");
-        const period = MDAPeriod.live(MDAStore, config.storageKeys, who[0] || "", Date.now());
-        const mine = await sessionsFor(who[0] || "", who[1] || "", period && period.id);
-        const picked = pickSession(mine);
-        if (picked && period && picked.periodId === period.id && await passMatches(who[2] || "", picked)) {
-          session = picked;
-          day2Ready = Boolean(session.day === 1 && session.phase === "day" && !mine.some(function (item) { return item.day === 2; }));
-        } else if (who[0]) blockMessage = period ? "" : "這一節已經結束。";
-      }
+      sessionStorage.removeItem("mda.live");
+      sessionStorage.removeItem("mda.who");
+      const remembered = String(sessionStorage.getItem("mda.seat") || "").split("\n");
+      prefillClass = remembered[0] || "";
+      prefillCode = remembered[1] || "";
     } catch (err) {
       loadError = "題庫讀取失敗。請用網址開啟，不要直接點開檔案。";
     }
     if (location.hash) history.replaceState({ mda: 1 }, "", location.pathname);
+    watchIdle();
     render();
   }
 
@@ -116,10 +116,42 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     return timingSame(await digest(item.passSalt + ":" + pass), item.passHash);
   }
 
-  function flushNow() {
+  function sanitizeReveals(reveals) {
+    const out = {};
+    Object.keys(reveals || {}).forEach(function (key) {
+      const block = reveals[key] || {};
+      out[key] = {
+        placed: (block.placed || []).slice(),
+        held: (block.held || []).slice()
+      };
+    });
+    return out;
+  }
+
+  function watchIdle() {
+    function arm() {
+      clearTimeout(idleTimer);
+      if (!session) return;
+      idleTimer = setTimeout(function () { handoff(); }, 90000);
+    }
+    ["pointerdown", "keydown", "touchstart"].forEach(function (name) {
+      document.addEventListener(name, arm);
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden" && session) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function () { handoff(); }, 15000);
+      } else {
+        clearTimeout(hideTimer);
+      }
+    });
+  }
+
+  async function flushNow() {
     if (!session) return writeQueue;
-    const pin = MDAPin.resolve(MDAStore, config.storageKeys);
-    if (pin) session.pinEcho = { salt: pin.salt, hash: pin.hash };
+    const pin = await MDAPin.resolve(MDAStore, config.storageKeys);
+    if (pin) session.pinEcho = { salt: pin.salt, hash: pin.hash, chain: pin.chain || [] };
+    session.reveals = sanitizeReveals(session.reveals);
     const mine = ++rev;
     const snapshot = JSON.parse(JSON.stringify(session));
     const job = writeQueue.then(async function () {
@@ -214,39 +246,34 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     const scoreRows = packed.rows.map(function (row) {
       return { judgment: row.judgment, confidence: row.confidence, correct: row.correct };
     });
-    session.reveals[String(session.chapter)] = {
-      classCode: session.classCode,
-      code: session.code,
-      sessionId: session.sessionId,
-      chapter: session.chapter,
-      items: packed.rows.map(function (row) {
-        return {
-          itemId: row.itemId,
-          claim: row.claim,
-          judgment: row.judgment,
-          confidence: row.confidence,
-          correct: row.correct,
-          explanation: row.explanation,
-          truth: row.truth
-        };
-      })
-    };
+    const placed = [];
+    const held = [];
+    liveChapter = [];
     packed.rows.forEach(function (row) {
-      if (row.correct == null) return;
+      if (row.judgment === "c3" || row.correct == null) {
+        held.push(row.itemId);
+        return;
+      }
+      placed.push(row.itemId);
+      liveChapter.push({
+        itemId: row.itemId,
+        claim: row.claim,
+        judgment: row.judgment,
+        confidence: row.confidence,
+        correct: row.correct,
+        explanation: row.explanation
+      });
       if (row.correct) session.trust += 8;
       else if (Number(row.confidence) >= config.overconfidentAt) session.trust -= 12;
       else session.trust -= 6;
     });
+    session.reveals[String(session.chapter)] = { placed: placed, held: held };
     session.trust = Math.max(0, Math.min(100, session.trust));
-    const revealedItems = [];
-    Object.keys(session.reveals).forEach(function (key) {
-      (session.reveals[key].items || []).forEach(function (item) { revealedItems.push(item); });
-    });
-    const summaryRows = revealedItems.map(function (item) {
+    const summaryRows = liveChapter.map(function (item) {
       return { judgment: item.judgment, confidence: item.confidence, correct: item.correct };
     });
-    const falseCount = revealedItems.filter(function (item) { return item.truth === false; }).length;
-    session.summary = MDAScore.studentSummary(summaryRows, config, { falseCount: falseCount, total: revealedItems.length });
+    const falseCount = liveChapter.filter(function (item) { return item.correct === false; }).length;
+    session.summary = MDAScore.studentSummary(summaryRows, config, { falseCount: falseCount, total: summaryRows.length || 1 });
     session.phase = "chapter";
     MDASound.stamp();
   }
@@ -268,6 +295,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     MDADom.clear(app);
     let node;
     if (loadError) node = screenMessage(loadError);
+    else if (showingFinale) node = screenFinale();
     else if (!session) node = screenStart();
     else if (session.phase === "brief") node = screenBrief();
     else if (session.phase === "chapter") node = screenChapter();
@@ -310,7 +338,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("p", { class: "help", text: "1 到 3 位數字。不要填姓名。" }),
         el("label", { for: "pass-code", text: "小暗號" }),
         el("input", { id: "pass-code", class: "text-input", type: "password", inputmode: "numeric", maxlength: "2", autocomplete: "off" }),
-        el("p", { class: "help", text: "座號要在老師事先建好的名單裡。小暗號是兩位數字，換人或想看進度時要再輸入。這不是嚴密的密碼。" }),
+        el("p", { class: "help", text: "座號要在老師事先建好的名單裡。小暗號是兩位數字。錯 5 次會鎖住，要老師解開。重新整理或離開一下，要再輸入。" }),
         startError ? el("p", { class: "alert", role: "alert", text: startError }) : null,
         blockMessage ? el("p", { class: "alert", text: blockMessage }) : null,
         el("button", { class: "primary", type: "submit", text: "進入編輯部" })
@@ -324,6 +352,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       bits.push(el("p", { text: "班級 " + session.classCode + "・座號 " + session.code }));
       bits.push(el("p", { text: "第 " + session.day + " 天・第 " + (session.chapter + 1) + " 章" }));
       if (session.phase === "play") bits.push(el("p", { text: "今天還能查 " + session.staminaLeft + " 處" }));
+      bits.push(el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" }));
     }
     bits.push(el("button", {
       class: "ghost", type: "button", "data-act": "toggle-sound",
@@ -466,21 +495,19 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   }
 
   function screenChapter() {
-    const reveal = session.reveals[String(session.chapter)];
+    const ids = idsOfChapter();
     const list = el("ol", { class: "results" });
-    (reveal && reveal.items || []).forEach(function (item) {
-      let mark = "先壓著";
-      let klass = "mark-hold";
-      if (item.judgment !== "c3") {
-        mark = item.correct ? "這則站得住" : "這則站不住";
-        klass = item.correct ? "mark-hit" : "mark-miss";
-      }
+    ids.forEach(function (id) {
+      const record = recordFor(id);
+      const live = liveChapter.find(function (item) { return item.itemId === id; });
+      const held = !record || record.finalJudgment === "c3" || !live;
+      const mark = held ? "先壓著" : (live.correct ? "這則站得住" : "這則站不住");
       const stampClass = "stamp" + (reduceMotion ? " is-still" : "");
       list.appendChild(el("li", {}, [
         el("p", { class: stampClass, text: mark }),
-        el("p", { class: "claim", text: item.claim }),
-        el("p", { text: MDALabels.judgmentLabel(item.judgment) + (item.judgment === "c3" ? "" : "・" + MDALabels.placementLabel(item.confidence)) }),
-        item.explanation ? el("p", { text: item.explanation }) : null
+        el("p", { class: "claim", text: record ? record.claim : id }),
+        el("p", { text: held ? "先壓著。這則要等老師結束這一節，才在大揭曉看到。" : MDALabels.judgmentLabel(record.finalJudgment) + "・" + MDALabels.placementLabel(record.finalConfidence) }),
+        !held && live.explanation ? el("p", { text: live.explanation }) : null
       ]));
     });
     const figure = el("figure", { class: "art" });
@@ -492,7 +519,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("h1", { text: "第 " + (session.chapter + 1) + " 章蓋章" }),
         el("p", { class: "stars", text: (session.summary && session.summary.stars == null) ? "先不給星" : "★".repeat((session.summary && session.summary.stars) || 0) + "☆".repeat(3 - ((session.summary && session.summary.stars) || 0)) }),
         el("p", { class: "title-name", text: session.summary ? session.summary.title : "" }),
-        el("p", { text: "這一章的三則一起看。別章、別的座號不會因為這一頁被打開。" }),
+        el("p", { text: "有下注的稿在這裡揭曉。先壓著的稿先不揭曉。" }),
         list,
         figure,
         el("p", { class: "help", text: "信任值：" + trustWords(trustBand(session.trust)) }),
@@ -519,6 +546,26 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     else if (session.day === 2) main.push(el("p", { text: "兩天都結束了。這個座號不能重做。" }));
     main.push(el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" }));
     return el("div", { class: "shell", "data-screen": "day" }, [topbar(), el("main", { class: "main" }, main)]);
+  }
+
+  function screenFinale() {
+    const list = el("ol", { class: "results" });
+    finaleRows.forEach(function (item) {
+      list.appendChild(el("li", {}, [
+        el("p", { class: "stamp is-still", text: item.truth ? "這則站得住" : "這則站不住" }),
+        el("p", { class: "claim", text: item.claim }),
+        el("p", { text: item.explanation || "" })
+      ]));
+    });
+    return el("div", { class: "shell", "data-screen": "finale" }, [
+      topbar(),
+      el("main", { class: "main" }, [
+        el("h1", { text: "大揭曉" }),
+        el("p", { text: finaleRows.length ? "老師已結束這一節。先前先壓著的稿在這裡。" : "老師已結束這一節。這一座沒有先壓著的稿。" }),
+        list,
+        el("button", { class: "ghost", type: "button", "data-act": "handoff", text: "交給下一位" })
+      ])
+    ]);
   }
 
   function pushRecord(judgment, confidence) {
@@ -580,26 +627,60 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       render();
       return;
     }
-    const period = MDAPeriod.live(MDAStore, config.storageKeys, classCode, Date.now());
-    if (!period) {
-      const known = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
-      startError = known ? "這一節已經結束，不能再開始或繼續。" : "老師還沒開始這一節。";
+    const known = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    if (!known) {
+      startError = "老師還沒開始這一節。";
       session = null;
       render();
       return;
     }
-    startError = "";
-    const mine = await sessionsFor(classCode, code, period.id);
+    const period = known.status === "active" ? known : null;
+    const binding = classCode + "|" + code + "|" + known.id;
+    const mine = await sessionsFor(classCode, code, known.id);
     const existing = pickSession(mine);
-    if (existing) {
-      if (!(await passMatches(pass, existing))) {
-        startError = "小暗號不對。看不到這位的進度。";
+    const chain = await MDAPassLock.longest(MDAStore, config.storageKeys, binding, existing && existing.passLock);
+    if (chain.length >= MDAPassLock.LIMIT) {
+      startError = "小暗號已鎖住。請老師解開。";
+      session = null;
+      showingFinale = false;
+      render();
+      return;
+    }
+    if (!period) {
+      if (known.status === "revoked") {
+        startError = "這一節已撤銷。";
+        session = null;
+        showingFinale = false;
+        render();
+        return;
+      }
+      if (!existing) {
+        startError = "這一節已經結束，不能再開始。";
         session = null;
         render();
         return;
       }
+      if (!(await passMatches(pass, existing))) {
+        await rejectPass(existing, binding);
+        return;
+      }
       session = existing;
+      showingFinale = true;
+      finaleRows = await heldFinale(existing);
+      markLive(pass);
+      render();
+      return;
+    }
+    startError = "";
+    if (existing) {
+      if (!(await passMatches(pass, existing))) {
+        await rejectPass(existing, binding);
+        return;
+      }
+      session = existing;
+      showingFinale = false;
       day2Ready = Boolean(existing.day === 1 && existing.phase === "day" && !mine.some(function (item) { return item.day === 2 && item.periodId === period.id; }));
+      if (session.phase === "chapter") await hydratePlaced();
       markLive(pass);
       render();
       return;
@@ -609,10 +690,8 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       render();
       return;
     }
-    const seed = hex(crypto.getRandomValues(new Uint8Array(8)));
-    const drawn = messages().length === 12
-      ? await splitDays(messages(), seed)
-      : daysFromDeal(seed);
+    const seed = classCode + "|" + period.id + "|" + code;
+    const drawn = await drawFor(seed);
     const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
     session = {
       version: 5, classCode: classCode, code: code, periodId: period.id, passSalt: salt, passHash: await digest(salt + ":" + pass),
@@ -620,7 +699,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
       chapter: 0, step: 0, itemIds: drawn.day1.slice(), staminaLeft: config.dayStamina,
       trust: config.startingTrust, parked: {}, records: [], reveals: {}, draft: freshDraft(),
-      summary: null, pinEcho: null
+      summary: null, pinEcho: null, passLock: []
     };
     day2Ready = false;
     markLive(pass);
@@ -629,8 +708,38 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   }
 
   function daysFromDeal(seed) {
-    const dealt = MDADeal.dealDays(messages(), seed, config.messagesPerDay);
-    return { day1: dealt.days[0] || [], day2: dealt.days[1] || [] };
+    const dealt = MDADeal.dealSeat(messages(), seed, (config.messagesPerDay || 6) * 2);
+    return { day1: dealt.day1 || [], day2: dealt.day2 || [] };
+  }
+
+  async function drawFor(seed) {
+    if (messages().length === 12) return splitDays(messages(), seed);
+    return daysFromDeal(seed);
+  }
+
+  async function writeSession(item) {
+    item.mac = await signState(MDASession.canon(item));
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    const idx = history.findIndex(function (row) { return row && row.sessionId === item.sessionId; });
+    if (idx >= 0) history[idx] = item;
+    else history.push(item);
+    MDAStore.writeJson(config.storageKeys.history, history);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    if (current && current.sessionId === item.sessionId) MDAStore.writeJson(config.storageKeys.current, item);
+  }
+
+  async function heldFinale(item) {
+    const rows = [];
+    const records = item.records || [];
+    for (let i = 0; i < records.length; i += 1) {
+      const record = records[i];
+      if (!record || record.finalJudgment !== "c3") continue;
+      const message = messages().find(function (row) { return row.id === record.itemId; });
+      if (!message) continue;
+      const answer = await openField(message.sealed.answer, message.id, "answer");
+      rows.push({ claim: record.claim || message.message, explanation: answer.credible_reason || "", truth: Boolean(answer.truth) });
+    }
+    return rows;
   }
 
   function leftover(classCode, code, periodId) {
@@ -644,8 +753,40 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   }
 
   function markLive(pass) {
-    sessionStorage.setItem("mda.live", "1");
-    sessionStorage.setItem("mda.who", session.classCode + "\n" + session.code + "\n" + pass);
+    livePass = String(pass || "");
+    sessionStorage.removeItem("mda.live");
+    sessionStorage.removeItem("mda.who");
+    sessionStorage.setItem("mda.seat", session.classCode + "\n" + session.code);
+  }
+
+  async function rejectPass(existing, binding) {
+    const next = await MDAPassLock.noteFail(MDAStore, config.storageKeys, binding, existing.passLock);
+    existing.passLock = next;
+    await writeSession(existing);
+    startError = next.length >= MDAPassLock.LIMIT ? "小暗號已鎖住。請老師解開。" : "小暗號不對。再錯 " + (MDAPassLock.LIMIT - next.length) + " 次會鎖住。";
+    session = null;
+    showingFinale = false;
+    render();
+  }
+
+  async function hydratePlaced() {
+    liveChapter = [];
+    const block = session.reveals[String(session.chapter)] || { placed: [] };
+    const ids = block.placed || [];
+    for (let i = 0; i < ids.length; i += 1) {
+      const record = recordFor(ids[i]);
+      const message = messages().find(function (row) { return row.id === ids[i]; });
+      if (!record || !message || record.finalJudgment === "c3") continue;
+      const answer = await openField(message.sealed.answer, message.id, "answer");
+      liveChapter.push({
+        itemId: ids[i],
+        claim: record.claim,
+        judgment: record.finalJudgment,
+        confidence: record.finalConfidence,
+        correct: (record.finalJudgment === "c1") === Boolean(answer.truth),
+        explanation: answer.credible_reason || ""
+      });
+    }
   }
 
   async function beginDayTwo() {
@@ -655,14 +796,14 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
     const mine = await sessionsFor(session.classCode, session.code, period.id);
     if (mine.some(function (item) { return item.day === 2; })) return;
     const day1 = mine.find(function (item) { return item.day === 1; }) || session;
-    const drawn = messages().length === 12 ? await splitDays(messages(), day1.seed) : daysFromDeal(day1.seed);
-    const pass = String(sessionStorage.getItem("mda.who") || "").split("\n")[2] || "";
+    const drawn = await drawFor(day1.seed);
+    const pass = livePass;
     session = {
       version: 5, classCode: day1.classCode, code: day1.code, periodId: day1.periodId, passSalt: day1.passSalt, passHash: day1.passHash,
       day: 2, sessionId: "s" + hex(crypto.getRandomValues(new Uint8Array(4))), seed: day1.seed,
       startedAt: new Date().toISOString(), closedAt: null, graded: false, phase: "brief",
       chapter: 0, step: 0, itemIds: drawn.day2.slice(), staminaLeft: config.dayStamina,
-      trust: day1.trust, parked: {}, records: [], reveals: {}, draft: freshDraft(), summary: null, pinEcho: day1.pinEcho
+      trust: day1.trust, parked: {}, records: [], reveals: {}, draft: freshDraft(), summary: null, pinEcho: day1.pinEcho, passLock: day1.passLock || []
     };
     day2Ready = false;
     markLive(pass);
@@ -671,8 +812,13 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   }
 
   function handoff() {
+    livePass = "";
+    liveChapter = [];
+    showingFinale = false;
+    finaleRows = [];
     sessionStorage.removeItem("mda.live");
     sessionStorage.removeItem("mda.who");
+    sessionStorage.removeItem("mda.seat");
     session = null;
     prefillClass = "";
     prefillCode = "";
@@ -685,14 +831,24 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   async function openClue(clueId) {
     const draft = session.draft;
     if (!MDALabels.CLUES.some(function (clue) { return clue.id === clueId; })) return;
-    if (draft.opened[clueId]) return;
+    if (draft.opened[clueId] || draft.pendingClue) return;
     if (Object.keys(draft.opened).length >= config.maxCluesPerMessage) return;
     if (session.staminaLeft <= 0) { draft.message = "今天的查證點數用完了。"; return; }
     const item = currentItem();
-    const text = await openField(item.sealed.clues[clueId], item.id, "clue." + clueId);
-    if (typeof text !== "string") return;
-    draft.opened[clueId] = text;
+    if (!item || !item.sealed || !item.sealed.clues || !item.sealed.clues[clueId]) return;
+    draft.pendingClue = clueId;
     session.staminaLeft -= 1;
+    let text = "";
+    try {
+      text = await openField(item.sealed.clues[clueId], item.id, "clue." + clueId);
+    } finally {
+      draft.pendingClue = "";
+    }
+    if (typeof text !== "string" || !text) {
+      session.staminaLeft += 1;
+      return;
+    }
+    draft.opened[clueId] = text;
   }
 
   function saveCurrentDraft() {

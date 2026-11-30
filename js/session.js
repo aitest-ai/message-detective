@@ -26,7 +26,7 @@
   function canon(session) {
     var draft = session.draft || {};
     return JSON.stringify({
-      v: 4,
+      v: 5,
       classCode: session.classCode || "",
       code: session.code || "",
       day: Number(session.day || 0),
@@ -57,7 +57,8 @@
       parked: session.parked || {},
       reveals: session.reveals || {},
       pinEcho: session.pinEcho || null,
-      periodId: session.periodId || ""
+      periodId: session.periodId || "",
+      passLock: session.passLock || []
     });
   }
 

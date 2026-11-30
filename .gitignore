@@ -5,3 +5,4 @@ question-bank-v2.json
 *.plain.json
 tools/seal.key
 tools/__pycache__/
+js/seal-boot.js

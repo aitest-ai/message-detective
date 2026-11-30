@@ -40,5 +40,14 @@
     return { days: days };
   }
 
-  root.MDADeal = { dealDays: dealDays, hashSeed: hashSeed };
+  function dealSeat(messages, seedText, count) {
+    const ids = shuffle((messages || []).map(function (item) { return item.id; }), mulberry32(hashSeed(seedText)));
+    const need = Math.max(6, Number(count) || 12);
+    const picked = ids.length > need ? ids.slice(0, need) : ids.slice();
+    const day1 = picked.slice(0, 6);
+    const day2 = picked.slice(6, 12);
+    return { day1: day1, day2: day2, sameSet: ids.length <= need, picked: picked };
+  }
+
+  root.MDADeal = { dealDays: dealDays, dealSeat: dealSeat, hashSeed: hashSeed };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -1,4 +1,4 @@
-import { openField, verifyState } from "./codec.js";
+import { openField, signState, verifyState } from "./codec.js";
 
 (function () {
   const MDADom = globalThis.MDADom;
@@ -12,6 +12,7 @@ import { openField, verifyState } from "./codec.js";
   const MDACodes = globalThis.MDACodes;
   const MDAPeriod = globalThis.MDAPeriod;
   const MDARoster = globalThis.MDARoster;
+  const MDAPassLock = globalThis.MDAPassLock;
   const app = document.getElementById("app");
   const { el } = MDADom;
   let config;
@@ -22,6 +23,7 @@ import { openField, verifyState } from "./codec.js";
   let mode = "loading";
   let askClear = false;
   let rosterClass = "501";
+  let classFinaleRows = [];
   let loadError = "";
 
   function boot() {
@@ -38,7 +40,7 @@ import { openField, verifyState } from "./codec.js";
       reasons = pair[0];
       bank = pair[1];
       imported = MDAStore.readJson(config.storageKeys.imported, []);
-      const pin = MDAPin.resolve(MDAStore, config.storageKeys);
+      const pin = await MDAPin.resolve(MDAStore, config.storageKeys);
       if (!pin && MDAPin.recordsRemain(MDAStore, config.storageKeys)) mode = "stuck";
       else mode = pin ? "login" : "setup";
       render();
@@ -140,9 +142,8 @@ import { openField, verifyState } from "./codec.js";
   function stuckBox() {
     return el("section", { class: "panel" }, [
       el("h1", { text: "教師頁" }),
-      el("p", { class: "alert", text: "學生紀錄還在，PIN 資料卻不見了。不能在紀錄還在時重設 PIN。" }),
-      el("p", { text: "若要重來，必須先清掉這台裝置上的學生紀錄。清掉以後，原來的 PIN 也一併失效。" }),
-      el("button", { class: "danger", type: "button", "data-act": "wipe-all", text: "清除全部紀錄並重設" })
+      el("p", { class: "alert", text: "學生紀錄還在，PIN 資料卻不見了。不能在紀錄還在時重設 PIN，也不能從這裡清除。" }),
+      el("p", { text: "清除全部紀錄要先進入教師頁，再輸入 PIN。若 PIN 資料真的都不見了，只能在瀏覽器裡清除這個網站的資料，紀錄會一起刪掉。" })
     ]);
   }
 
@@ -167,15 +168,25 @@ import { openField, verifyState } from "./codec.js";
       el("h1", { text: "教師頁" }),
       notice ? el("p", { class: "help", role: "status", text: notice }) : null,
       classPanel(),
+      classFinaleRows.length ? el("section", { id: "class-finale" }, [
+        el("h2", { text: "大揭曉" }),
+        el("ul", { class: "read" }, classFinaleRows.map(function (row) {
+          return el("li", {}, [
+            el("p", { text: "座號 " + row.seat }),
+            el("p", { class: "claim", text: row.claim }),
+            el("p", { text: row.explanation })
+          ]);
+        }))
+      ]) : null,
       el("p", { text: "學生在每一章結束時才看到那一章。這裡沒有全裝置永久公布。Brier 只出現在 CSV。" }),
       el("p", { text: "裝置上有 " + deviceRows.length + " 列。合併後 " + merged.rows.length + " 列，略過重複 " + merged.skipped + " 列。去重鍵是班級、場次、座號、題目。" }),
       el("div", { class: "action-row" }, [
         el("button", { class: "primary", type: "button", "data-act": "export-device", text: "匯出這台裝置的 CSV" }),
         el("button", { class: "ghost", type: "button", "data-act": "export-class", text: "匯出合併後的全班 CSV" }),
         el("button", { class: "ghost", type: "button", "data-act": "export-log", text: "匯出檢查器紀錄 CSV" }),
-        el("button", { class: "danger", type: "button", "data-act": "ask-clear", text: "清除這台裝置的紀錄" })
+        el("button", { class: "danger", type: "button", "data-act": "ask-clear", text: "清除全部紀錄" })
       ]),
-      askClear ? pinDialog("確定要清除嗎？", "會刪掉這台裝置上的學生紀錄和匯入的表。教師 PIN 會留下。", "do-clear", "clear-pin") : null,
+      askClear ? pinDialog("確定要清除全部紀錄嗎？", "要再輸入 PIN。會刪掉這台裝置上的學生紀錄和匯入的表。教師 PIN 會留下。", "do-clear", "clear-pin") : null,
       el("h2", { text: "匯入其他裝置的 CSV" }),
       el("p", { class: "help", text: "匯入的列會標成 imported。" }),
       el("label", { for: "import-pin", text: "匯入前再輸入 PIN" }),
@@ -205,7 +216,9 @@ import { openField, verifyState } from "./codec.js";
     seats.forEach(function (seat) {
       seatList.appendChild(el("li", {}, [
         el("span", { text: "座號 " + seat }),
-        el("button", { class: "ghost", type: "button", "data-act": "remove-seat", "data-arg": seat, text: "移除" })
+        el("button", { class: "ghost", type: "button", "data-act": "remove-seat", "data-arg": seat, text: "移除" }),
+        el("button", { class: "ghost", type: "button", "data-act": "release-seat", "data-arg": seat, text: "放開" }),
+        el("button", { class: "ghost", type: "button", "data-act": "unlock-pass", "data-arg": seat, text: "解開小暗號" })
       ]));
     });
     let status = "這一節還沒開始。";
@@ -223,7 +236,8 @@ import { openField, verifyState } from "./codec.js";
         el("button", { class: "primary", type: "button", "data-act": "add-seat", text: "加入座號" }),
         el("button", { class: "primary", type: "button", "data-act": "start-period", text: "開始這一節" }),
         el("button", { class: "ghost", type: "button", "data-act": "end-period", text: "結束" }),
-        el("button", { class: "danger", type: "button", "data-act": "revoke-period", text: "撤銷" })
+        el("button", { class: "danger", type: "button", "data-act": "revoke-period", text: "撤銷" }),
+        el("button", { class: "primary", type: "button", "data-act": "class-finale", text: "大揭曉" })
       ]),
       seats.length ? seatList : el("p", { text: "這個班級還沒有座號。" })
     ]);
@@ -314,7 +328,7 @@ import { openField, verifyState } from "./codec.js";
 
   async function pinMatches(pin) {
     const box = MDAStore.readJson(config.storageKeys.pin, null);
-    if (!box || !box.hash || !/^\d{4,8}$/.test(String(pin || ""))) return false;
+    if (!box || !box.hash || !/^\d{6,8}$/.test(String(pin || ""))) return false;
     const got = await hashPin(pin, box.salt);
     if (got.length !== box.hash.length) return false;
     let diff = 0;
@@ -323,7 +337,7 @@ import { openField, verifyState } from "./codec.js";
   }
 
   async function savePin() {
-    if (MDAPin.recordsRemain(MDAStore, config.storageKeys) && !MDAPin.resolve(MDAStore, config.storageKeys)) {
+    if (MDAPin.recordsRemain(MDAStore, config.storageKeys) && !(await MDAPin.resolve(MDAStore, config.storageKeys))) {
       mode = "stuck";
       notice = "紀錄還在，不能重設 PIN。";
       render();
@@ -338,29 +352,54 @@ import { openField, verifyState } from "./codec.js";
       return;
     }
     const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-    MDAPin.writeAll(MDAStore, config.storageKeys, { salt: salt, hash: await hashPin(first, salt), fails: 0, lockedUntil: 0 });
+    MDAPin.writeAll(MDAStore, config.storageKeys, { salt: salt, hash: await hashPin(first, salt), chain: [] });
     mode = "ready";
     notice = "PIN 已設定。這只擋得住孩子亂點，不是真正的資安保護。";
     render();
   }
 
+  async function stampEcho(saved) {
+    const sessions = deviceSessions();
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    let current = MDAStore.readJson(config.storageKeys.current, null);
+    for (let i = 0; i < sessions.length; i += 1) {
+      const item = sessions[i];
+      if (!item.pinEcho || item.pinEcho.salt !== saved.salt) continue;
+      if (!(await verifyState(MDASession.canon(item), item.mac))) continue;
+      item.pinEcho = { salt: saved.salt, hash: saved.hash, chain: saved.chain || [] };
+      item.mac = await signState(MDASession.canon(item));
+      const idx = history.findIndex(function (row) { return row && row.sessionId === item.sessionId; });
+      if (idx >= 0) history[idx] = item;
+      if (current && current.sessionId === item.sessionId) current = item;
+    }
+    MDAStore.writeJson(config.storageKeys.history, history);
+    if (current) MDAStore.writeJson(config.storageKeys.current, current);
+  }
+
   async function unlock() {
-    const box = MDAPin.resolve(MDAStore, config.storageKeys);
-    if (box && box.lockedUntil && Date.now() < box.lockedUntil) {
-      notice = "請等 " + Math.ceil((box.lockedUntil - Date.now()) / 1000) + " 秒再試。";
+    const box = await MDAPin.resolve(MDAStore, config.storageKeys);
+    if (!box) {
+      notice = "找不到 PIN。";
+      render();
+      return;
+    }
+    const until = MDAPin.lockUntil(box.chain || []);
+    if (until && Date.now() < until) {
+      notice = "請等 " + Math.ceil((until - Date.now()) / 1000) + " 秒再試。";
       render();
       return;
     }
     const pin = document.getElementById("pin-login").value;
     if (!(await pinMatches(pin))) {
-      const fails = (box && box.fails || 0) + 1;
-      const lockedUntil = Date.now() + MDAPin.delayMs(fails);
-      if (box) MDAPin.writeAll(MDAStore, config.storageKeys, { salt: box.salt, hash: box.hash, fails: fails, lockedUntil: lockedUntil });
-      notice = "PIN 不對。請等 " + Math.ceil(MDAPin.delayMs(fails) / 1000) + " 秒。";
+      const chain = await MDAPin.extendChain(box.chain || [], box.salt, Date.now());
+      const saved = MDAPin.writeAll(MDAStore, config.storageKeys, { salt: box.salt, hash: box.hash, chain: chain });
+      await stampEcho(saved);
+      notice = "PIN 不對。請等 " + Math.ceil(MDAPin.delayMs(chain.length) / 1000) + " 秒。";
       render();
       return;
     }
-    MDAPin.writeAll(MDAStore, config.storageKeys, { salt: box.salt, hash: box.hash, fails: 0, lockedUntil: 0 });
+    const saved = MDAPin.writeAll(MDAStore, config.storageKeys, { salt: box.salt, hash: box.hash, chain: [] });
+    await stampEcho(saved);
     mode = "ready";
     notice = "";
     render();
@@ -439,7 +478,90 @@ import { openField, verifyState } from "./codec.js";
     }
     const bytes = crypto.getRandomValues(new Uint8Array(4));
     MDAPeriod.start(MDAStore, config.storageKeys, classCode, Date.now(), "p" + hex(bytes));
+    classFinaleRows = [];
     notice = "這一節已開始，最多兩小時。";
+    render();
+  }
+
+  function seatSessions(classCode, seat, periodId) {
+    return deviceSessions().filter(function (item) {
+      return item && item.classCode === classCode && item.code === seat && (!periodId || item.periodId === periodId);
+    });
+  }
+
+  async function releaseSeat(seat) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const periodId = period ? period.id : "";
+    MDAPassLock.clear(MDAStore, config.storageKeys, classCode + "|" + seat + "|" + periodId);
+    const history = MDAStore.readJson(config.storageKeys.history, []).filter(function (item) {
+      return !(item && item.classCode === classCode && item.code === seat && item.periodId === periodId);
+    });
+    MDAStore.writeJson(config.storageKeys.history, history);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    if (current && current.classCode === classCode && current.code === seat && current.periodId === periodId) {
+      MDAStore.remove(config.storageKeys.current);
+    }
+    notice = "已放開座號 " + seat + "。這一位可以重新開始。";
+    render();
+  }
+
+  async function unlockPass(seat) {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    const periodId = period ? period.id : "";
+    const binding = classCode + "|" + seat + "|" + periodId;
+    MDAPassLock.clear(MDAStore, config.storageKeys, binding);
+    const targets = seatSessions(classCode, seat, periodId);
+    for (let i = 0; i < targets.length; i += 1) {
+      const item = targets[i];
+      if (!(await verifyState(MDASession.canon(item), item.mac))) continue;
+      item.passLock = [];
+      await writeSigned(item);
+    }
+    notice = "座號 " + seat + " 的小暗號已解開。";
+    render();
+  }
+
+  async function writeSigned(item) {
+    item.mac = await signState(MDASession.canon(item));
+    const history = MDAStore.readJson(config.storageKeys.history, []);
+    const idx = history.findIndex(function (row) { return row && row.sessionId === item.sessionId; });
+    if (idx >= 0) history[idx] = item;
+    MDAStore.writeJson(config.storageKeys.history, history);
+    const current = MDAStore.readJson(config.storageKeys.current, null);
+    if (current && current.sessionId === item.sessionId) MDAStore.writeJson(config.storageKeys.current, item);
+  }
+
+  async function showClassFinale() {
+    if (mode !== "ready") return;
+    const classCode = currentRosterClass();
+    const period = MDAPeriod.get(MDAStore, config.storageKeys, classCode, Date.now());
+    if (!period || period.status !== "ended") {
+      notice = "先按結束，這一節的大揭曉才會出現。撤銷不會揭曉。";
+      classFinaleRows = [];
+      render();
+      return;
+    }
+    const sessions = await validSessions();
+    const rows = [];
+    for (let i = 0; i < sessions.length; i += 1) {
+      const item = sessions[i];
+      if (item.classCode !== classCode || item.periodId !== period.id) continue;
+      const records = item.records || [];
+      for (let r = 0; r < records.length; r += 1) {
+        const record = records[r];
+        if (!record || record.finalJudgment !== "c3") continue;
+        const message = bank.messages.find(function (row) { return row.id === record.itemId; });
+        if (!message) continue;
+        const answer = await openField(message.sealed.answer, message.id, "answer");
+        rows.push({ seat: item.code, claim: record.claim || message.message, explanation: answer.credible_reason || "" });
+      }
+    }
+    classFinaleRows = rows;
+    notice = rows.length ? "大揭曉只顯示先壓著的稿，而且沒有寫回學生紀錄。" : "這一節沒有先壓著的稿。";
     render();
   }
 
@@ -457,21 +579,14 @@ import { openField, verifyState } from "./codec.js";
     const act = button.getAttribute("data-act");
     if (act === "add-seat") { addSeat(); return; }
     if (act === "remove-seat") { removeSeat(button.getAttribute("data-arg")); return; }
+    if (act === "release-seat") { releaseSeat(button.getAttribute("data-arg")); return; }
+    if (act === "unlock-pass") { unlockPass(button.getAttribute("data-arg")); return; }
+    if (act === "class-finale") { showClassFinale(); return; }
     if (act === "start-period") { startPeriod(); return; }
-    if (act === "end-period") { closePeriod("ended", "這一節已結束。"); return; }
-    if (act === "revoke-period") { closePeriod("revoked", "這一節已撤銷。"); return; }
+    if (act === "end-period") { closePeriod("ended", "這一節已結束。先壓著的稿可以按大揭曉。"); return; }
+    if (act === "revoke-period") { classFinaleRows = []; closePeriod("revoked", "這一節已撤銷。"); return; }
     if (act === "save-pin") { savePin(); return; }
     if (act === "unlock") { unlock(); return; }
-    if (act === "wipe-all") {
-      ["current", "history", "imported", "checkerLog", "pin", "pinShadow"].forEach(function (name) {
-        if (config.storageKeys[name]) MDAStore.remove(config.storageKeys[name]);
-      });
-      imported = [];
-      mode = "setup";
-      notice = "紀錄已清除。請設定新的 PIN。";
-      render();
-      return;
-    }
     if (mode !== "ready") return;
     if (act === "export-device") exportRows("device");
     else if (act === "export-class") exportRows("class");
