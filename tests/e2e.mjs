@@ -109,6 +109,7 @@ async function playDay(page, opts) {
   await page.waitForSelector('[data-screen="dash"]');
   const dash = await page.evaluate(() => document.body.innerText);
   if (!dash.includes("Brier") || !dash.includes("需再查")) fail("儀表板缺欄");
+  if (dash.includes("你的判斷答對了") || dash.includes("你的判斷答錯了")) fail("公布前不該列出每一題對錯");
   if (opts.shotDash) await shot(page, opts.shotDash);
 }
 
@@ -127,7 +128,7 @@ async function main() {
   await page.setViewport({ width: 375, height: 667 });
   await page.goto(base + "/", { waitUntil: "networkidle0" });
   await shot(page, "phone-start-375x667");
-  await playDay(page, { code: "A07", reload: true, shotPlan: "phone-plan-375x667", shotJudge: "phone-judge-375x667", shotDash: "phone-dashboard-375x667" });
+  await playDay(page, { code: "7", reload: true, shotPlan: "phone-plan-375x667", shotJudge: "phone-judge-375x667", shotDash: "phone-dashboard-375x667" });
   await page.click('[data-act="day-two"]');
   await page.waitForSelector('[data-screen="brief"]');
   await page.click('[data-act="ready"]');
@@ -142,20 +143,61 @@ async function main() {
   await page.waitForSelector('[data-screen="dash"]');
   const day2 = await page.evaluate(() => document.body.innerText);
   if (!day2.includes("第 2 天")) fail("第二天沒有結案");
+  if (day2.includes("你的判斷答對了") || day2.includes("你的判斷答錯了")) fail("第二天公布前不該列出每一題");
+  await page.click('[data-act="handoff"]');
+  await page.waitForSelector('[data-screen="start"]');
+  const handed = await page.evaluate(() => ({
+    seat: document.querySelector("#seat-code").value,
+    top: document.querySelector(".topbar").textContent
+  }));
+  if (handed.seat || handed.top.includes("座號")) fail("交給下一位仍看得到上一位");
+  await shot(page, "phone-handoff-375x667");
 
   await page.goto(base + "/teacher.html", { waitUntil: "networkidle0" });
+  await page.waitForSelector("#pin-new");
+  await shot(page, "phone-teacher-pin-375x667");
+  await page.type("#pin-new", "2468");
+  await page.type("#pin-new-2", "2468");
+  await page.click('[data-act="save-pin"]');
+  await page.waitForSelector('[data-act="export-device"]');
+  const beforePublish = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll("#device-table tbody td")].map((node) => node.textContent);
+    return cells.filter((text) => text === "真" || text === "假");
+  });
+  if (beforePublish.length) fail("公布前教師表有真假");
+  await page.click('[data-act="ask-publish"]');
+  await page.waitForSelector("#publish-pin");
+  await page.type("#publish-pin", "2468");
+  await page.click('[data-act="do-publish"]');
+  await page.waitForFunction(() => document.body.innerText.includes("已公布解答"));
+  await shot(page, "phone-teacher-published-375x667");
+  await page.goto(base + "/", { waitUntil: "networkidle0" });
+  await page.waitForSelector("#class-code");
+  await page.type("#class-code", "501");
+  await page.type("#seat-code", "7");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('[data-screen="dash"]');
+  const revealed = await page.evaluate(() => document.body.innerText);
+  if (!revealed.includes("你的判斷答對了") && !revealed.includes("你的判斷答錯了")) fail("公布後重新輸入座號仍看不到說明");
+  await shot(page, "phone-revealed-375x667");
+  await page.goto(base + "/teacher.html", { waitUntil: "networkidle0" });
+  await page.waitForSelector("#pin-login");
+  await page.type("#pin-login", "2468");
+  await page.click('[data-act="unlock"]');
   await page.waitForSelector('[data-act="export-device"]');
   const teacherText = await page.evaluate(() => document.body.innerText);
   if (teacherText.includes("我不想活了")) fail("教師頁留下學生原文全文");
   await shot(page, "phone-teacher-375x667");
-  const header = "anon_id,day,message_id,order_in_day,initial_judgment,initial_confidence,clue_1,clue_2,clue_3,stamina_used,final_judgment,final_confidence,changed,change_reason_option,truth,correct,unsure,coin_delta,key_clue_checked,editor_turns,editor_blocked_count,pleading_count,frustration_flag,needs_care,needs_care_category";
-  const row = "<img src=x onerror=alert(1)>,1,M01,1,可信,1,source,,,1,可信,1,False,,真,True,False,1,False,1,0,0,False,False,";
-  const dup = "A07,1,M01,1,可信,1,source,,,1,可信,1,False,,真,True,False,1,False,1,0,0,False,False,";
+  const header = "class_code,anon_id,session_id,day,closed_at,message_id,order_in_day,initial_judgment,initial_confidence,clue_1,clue_2,clue_3,stamina_used,final_judgment,final_confidence,changed,change_reason_option,truth,correct,unsure,coin_delta,coins_raw,floor_hits,brier,key_clue_checked,editor_turns,editor_blocked_count,pleading_count,frustration_flag,needs_care,needs_care_category,imported";
+  const row = "501,<img src=x onerror=alert(1)>,sx,1,2026-11-30T00:00:00.000Z,qaaa,1,可信,1,source,,,1,可信,1,False,,真,True,False,-8,-8,1,0.903,False,1,0,0,False,False,,False";
+  const dup = "501,7,sx,1,2026-11-30T00:00:00.000Z,qaaa,1,可信,1,source,,,1,可信,1,False,,真,True,False,-8,-8,1,0.903,False,1,0,0,False,False,,False";
   await page.evaluate((payload) => {
     const input = document.querySelector("#csv-files");
     const dt = new DataTransfer();
     dt.items.add(new File([payload.header + "\n" + payload.row + "\n" + payload.dup], "a.csv", { type: "text/csv" }));
     dt.items.add(new File([payload.header + "\n" + payload.dup], "b.csv", { type: "text/csv" }));
+    const pin = document.querySelector("#import-pin");
+    pin.value = "2468";
     input.files = dt.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }, { header: header, row: row, dup: dup });
@@ -190,9 +232,9 @@ async function main() {
   await page.setOfflineMode(false);
 
   await page.setViewport({ width: 768, height: 1024 });
-  await playDay(page, { code: "B08", shotPlan: "tablet-portrait-plan-768x1024", shotDash: "tablet-portrait-dashboard-768x1024" });
+  await playDay(page, { code: "8", shotPlan: "tablet-portrait-plan-768x1024", shotDash: "tablet-portrait-dashboard-768x1024" });
   await page.setViewport({ width: 1024, height: 768 });
-  await playDay(page, { code: "C09", shotPlan: "tablet-landscape-plan-1024x768", shotDash: "tablet-landscape-dashboard-1024x768" });
+  await playDay(page, { code: "9", shotPlan: "tablet-landscape-plan-1024x768", shotDash: "tablet-landscape-dashboard-1024x768" });
   await page.goto(base + "/teacher.html", { waitUntil: "networkidle0" });
   await shot(page, "tablet-landscape-teacher-1024x768");
 

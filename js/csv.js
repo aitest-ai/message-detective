@@ -1,22 +1,31 @@
 (function (root) {
   const COLUMNS = [
-    "anon_id", "day", "message_id", "order_in_day", "initial_judgment", "initial_confidence",
-    "clue_1", "clue_2", "clue_3", "stamina_used", "final_judgment", "final_confidence",
-    "changed", "change_reason_option", "truth", "correct", "unsure", "coin_delta",
-    "key_clue_checked", "editor_turns", "editor_blocked_count", "pleading_count",
-    "frustration_flag", "needs_care", "needs_care_category"
+    "class_code", "anon_id", "session_id", "day", "closed_at", "message_id", "order_in_day",
+    "initial_judgment", "initial_confidence", "clue_1", "clue_2", "clue_3", "stamina_used",
+    "final_judgment", "final_confidence", "changed", "change_reason_option", "truth", "correct",
+    "unsure", "coin_delta", "coins_raw", "floor_hits", "brier", "key_clue_checked",
+    "editor_turns", "editor_blocked_count", "pleading_count", "frustration_flag", "needs_care",
+    "needs_care_category", "imported"
   ];
+
+  const NUMERIC = {
+    day: true, order_in_day: true, initial_confidence: true, final_confidence: true,
+    stamina_used: true, coin_delta: true, coins_raw: true, floor_hits: true, brier: true,
+    editor_turns: true, editor_blocked_count: true, pleading_count: true
+  };
 
   const LOG_COLUMNS = ["anon_id", "message_id", "phase", "script_slot", "variant_index", "blocked_text", "rules_hit", "fallback_text", "time"];
 
-  function guardFormula(value) {
+  function guardFormula(value, column) {
     const text = String(value == null ? "" : value);
+    if (column && NUMERIC[column]) return text;
+    if (/^-?\d+(\.\d+)?$/.test(text)) return text;
     if (/^[=+\-@\t\r]/.test(text)) return "'" + text;
     return text;
   }
 
-  function escapeCell(value) {
-    const text = guardFormula(value);
+  function escapeCell(value, column) {
+    const text = guardFormula(value, column);
     if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
     return text;
   }
@@ -26,85 +35,75 @@
     return (ids || []).map(function (id) { return map.get(id) || id; }).join("；");
   }
 
-  function clueText(ids) {
-    return (ids || []).map(function (id) { return root.MDALabels.clueLabel(id); }).filter(Boolean).join(" > ");
-  }
-
-  function formatBrier(value) {
-    if (value == null || value === "" || Number.isNaN(Number(value))) return "";
-    return String(Math.round(Number(value) * 10000) / 10000);
-  }
-
-  function formatDelta(value) {
-    if (value == null || value === "") return "";
-    const num = Number(value);
-    if (Number.isNaN(num)) return String(value);
-    if (num > 0) return "+" + String(num);
-    return String(num);
-  }
-
-  function correctText(record, closed) {
-    if (!closed) return "";
-    if (!record || record.finalJudgment === "c3") return "";
-    if (record.correct === true) return "對";
-    if (record.correct === false) return "錯";
-    return "";
-  }
-
-  function inputLabel(code) {
-    if (code === "safety") return "安全";
-    if (code === "distress") return "挫折";
-    if (code === "neutral") return "一般";
-    return "無";
-  }
-
   function pyBool(flag) {
     return flag ? "True" : "False";
   }
 
-  function sessionsToRows(sessions, reasonOptions) {
+  function blank(row) {
+    const copy = Object.assign({}, row);
+    copy.truth = "";
+    copy.correct = "";
+    copy.coin_delta = "";
+    copy.key_clue_checked = "";
+    return copy;
+  }
+
+  function sessionsToRows(sessions, reasonOptions, extras) {
+    const options = extras || {};
+    const stats = options.stats || {};
     const rows = [];
     (sessions || []).forEach(function (session) {
       const closed = Boolean(session.graded && session.closedAt);
+      const info = stats[session.sessionId] || {};
+      const byItem = info.byItem || {};
       (session.records || []).forEach(function (record) {
         const clues = record.clues || [];
-        const changed = record.firstJudgment !== record.finalJudgment || record.firstConfidence !== record.finalConfidence;
-        const row = {};
-        row.anon_id = session.code || "";
-        row.day = session.day == null ? "" : String(session.day);
-        row.message_id = record.itemId || "";
-        row.order_in_day = String((record.order || 0) + 1);
-        row.initial_judgment = root.MDALabels.judgmentLabel(record.firstJudgment);
-        row.initial_confidence = record.firstConfidence == null ? "" : String(record.firstConfidence);
-        row.clue_1 = clues[0] || "";
-        row.clue_2 = clues[1] || "";
-        row.clue_3 = clues[2] || "";
-        row.stamina_used = String(clues.length);
-        row.final_judgment = root.MDALabels.judgmentLabel(record.finalJudgment);
-        row.final_confidence = record.finalConfidence == null ? "" : String(record.finalConfidence);
-        row.changed = pyBool(changed);
-        row.change_reason_option = changed ? reasonText(record.reasons, reasonOptions) : "";
-        row.truth = closed && record.truthLabel ? record.truthLabel : "";
-        row.correct = !closed || record.finalJudgment === "c3" ? "" : pyBool(Boolean(record.correct));
-        row.unsure = pyBool(record.finalJudgment === "c3");
-        row.coin_delta = closed ? String(Number(record.delta || 0)) : "";
-        row.key_clue_checked = closed ? pyBool(Boolean(record.keyClueChecked)) : "";
-        row.editor_turns = String(record.editorTurns || 0);
-        row.editor_blocked_count = String(record.blockedCount || 0);
-        row.pleading_count = String(record.pleading || 0);
-        row.frustration_flag = pyBool(Boolean(record.frustration));
-        row.needs_care = pyBool(Boolean(record.needsCare));
-        row.needs_care_category = record.needsCare ? (record.needsCareCategory || "") : "";
-        rows.push(row);
+        const changed = record.firstJudgment !== record.finalJudgment || Number(record.firstConfidence) !== Number(record.finalConfidence);
+        const item = byItem[record.itemId] || {};
+        const row = {
+          class_code: session.classCode || "",
+          anon_id: session.code || "",
+          session_id: session.sessionId || "",
+          day: session.day == null ? "" : String(session.day),
+          closed_at: session.closedAt || "",
+          message_id: record.itemId || "",
+          order_in_day: String((record.order || 0) + 1),
+          initial_judgment: root.MDALabels.judgmentLabel(record.firstJudgment),
+          initial_confidence: record.firstConfidence == null ? "" : String(record.firstConfidence),
+          clue_1: clues[0] || "",
+          clue_2: clues[1] || "",
+          clue_3: clues[2] || "",
+          stamina_used: String(clues.length),
+          final_judgment: root.MDALabels.judgmentLabel(record.finalJudgment),
+          final_confidence: record.finalConfidence == null ? "" : String(record.finalConfidence),
+          changed: pyBool(changed),
+          change_reason_option: changed ? reasonText(record.reasons, reasonOptions) : "",
+          truth: closed && item.truthLabel ? item.truthLabel : "",
+          correct: !closed || record.finalJudgment === "c3" || item.correct == null ? "" : pyBool(Boolean(item.correct)),
+          unsure: pyBool(record.finalJudgment === "c3"),
+          coin_delta: closed && item.delta != null ? String(item.delta) : "",
+          coins_raw: info.coinsRaw == null ? "" : String(info.coinsRaw),
+          floor_hits: info.floorHits == null ? "" : String(info.floorHits),
+          brier: info.brier == null ? "" : root.MDAScore.formatBrier(info.brier),
+          key_clue_checked: closed && item.keyClueChecked != null ? pyBool(Boolean(item.keyClueChecked)) : "",
+          editor_turns: String(record.editorTurns || 0),
+          editor_blocked_count: String(record.blockedCount || 0),
+          pleading_count: String(record.pleading || 0),
+          frustration_flag: pyBool(Boolean(record.frustration)),
+          needs_care: pyBool(Boolean(record.needsCare)),
+          needs_care_category: record.needsCare ? (record.needsCareCategory || "") : "",
+          imported: "False"
+        };
+        rows.push(options.published ? row : blank(row));
       });
     });
     return rows;
   }
 
   function serializeWith(columns, rows) {
-    const lines = [columns.map(escapeCell).join(",")];
+    const lines = [columns.map(function (column) { return escapeCell(column); }).join(",")];
     (rows || []).forEach(function (row) {
-      lines.push(columns.map(function (column) { return escapeCell(row[column]); }).join(","));
+      lines.push(columns.map(function (column) { return escapeCell(row[column], column); }).join(","));
     });
     return "\uFEFF" + lines.join("\r\n");
   }
@@ -133,34 +132,20 @@
       const ch = source[i];
       if (quoted) {
         if (ch === '"') {
-          if (source[i + 1] === '"') {
-            cell += '"';
-            i += 1;
-          } else {
-            quoted = false;
-          }
-        } else {
-          cell += ch;
-        }
-      } else if (ch === '"') {
-        quoted = true;
-      } else if (ch === ",") {
-        row.push(cell);
-        cell = "";
-      } else if (ch === "\n" || ch === "\r") {
+          if (source[i + 1] === '"') { cell += '"'; i += 1; }
+          else quoted = false;
+        } else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\n" || ch === "\r") {
         row.push(cell);
         table.push(row);
         row = [];
         cell = "";
         if (ch === "\r" && source[i + 1] === "\n") i += 1;
-      } else {
-        cell += ch;
-      }
+      } else cell += ch;
     }
-    if (cell.length || row.length) {
-      row.push(cell);
-      table.push(row);
-    }
+    if (cell.length || row.length) { row.push(cell); table.push(row); }
     const cleaned = table.filter(function (line) {
       return line.length > 1 || (line.length === 1 && line[0] !== "");
     });
@@ -180,11 +165,7 @@
   }
 
   function rowKey(row) {
-    return [row.anon_id, row.day, row.message_id, row.order_in_day].join("\u001f");
-  }
-
-  function rank(row) {
-    return row.truth ? 2 : 1;
+    return [row.class_code, row.session_id, row.anon_id, row.message_id].join("\u001f");
   }
 
   function dedupe(rows) {
@@ -193,12 +174,9 @@
     (rows || []).forEach(function (row) {
       const key = rowKey(row);
       const prev = map.get(key);
-      if (!prev) {
-        map.set(key, row);
-        return;
-      }
+      if (!prev) { map.set(key, row); return; }
       skipped += 1;
-      if (rank(row) > rank(prev)) map.set(key, row);
+      if ((row.truth ? 2 : 1) > (prev.truth ? 2 : 1)) map.set(key, row);
     });
     return { rows: Array.from(map.values()), skipped: skipped };
   }

@@ -1,4 +1,23 @@
 {
+  "rewrites": [
+    { "source": "/teacher", "destination": "/teacher.html" },
+    { "source": "/teacher/", "destination": "/teacher.html" },
+    { "source": "/checker", "destination": "/checker.html" },
+    { "source": "/checker/", "destination": "/checker.html" }
+  ],
+  "redirects": [
+    { "source": "/Teacher", "destination": "/teacher.html", "permanent": false },
+    { "source": "/Teacher/", "destination": "/teacher.html", "permanent": false },
+    { "source": "/TEACHER", "destination": "/teacher.html", "permanent": false },
+    { "source": "/TEACHER/", "destination": "/teacher.html", "permanent": false },
+    { "source": "/Teacher.html", "destination": "/teacher.html", "permanent": false },
+    { "source": "/TEACHER.HTML", "destination": "/teacher.html", "permanent": false },
+    { "source": "/Checker", "destination": "/checker.html", "permanent": false },
+    { "source": "/Checker/", "destination": "/checker.html", "permanent": false },
+    { "source": "/CHECKER", "destination": "/checker.html", "permanent": false },
+    { "source": "/Checker.html", "destination": "/checker.html", "permanent": false },
+    { "source": "/CHECKER.HTML", "destination": "/checker.html", "permanent": false }
+  ],
   "headers": [
     {
       "source": "/(.*)",

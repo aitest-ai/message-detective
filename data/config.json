@@ -1,9 +1,6 @@
 {
   "schemaVersion": 1,
   "townName": "青禾鎮",
-  "salt": "qh7c2e9b14",
-  "tokenForC1": "vA",
-  "tokenForC2": "vB",
   "stamina": 3,
   "messagesPerDay": 6,
   "minMessagesPerDay": 6,
@@ -18,13 +15,14 @@
   },
   "overconfidentAt": 3,
   "biasThreshold": 0.8,
-  "biasMinSamples": 3,
+  "biasMinSamples": 4,
   "modelJudge": false,
   "storageKeys": {
     "current": "mda.current.v1",
     "history": "mda.history.v1",
     "imported": "mda.imported.v1",
     "checkerLog": "mda.checkerLog.v1",
-    "sensitive": "mda.sensitive.v1"
+    "pin": "mda.pin.v1",
+    "published": "mda.published.v1"
   }
 }

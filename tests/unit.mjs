@@ -1,51 +1,141 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
-
+const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map, Date };
 context.globalThis = context;
 vm.createContext(context);
-for (const file of ["js/labels.js", "js/scoring.js", "js/codec.js", "js/checker.js", "js/help-match.js", "js/draw.js", "js/csv.js"]) {
+for (const file of ["js/labels.js", "js/scoring.js", "js/checker.js", "js/help-match.js", "js/csv.js", "js/codes.js", "js/session.js", "js/pii.js"]) {
   vm.runInContext(readFileSync(file, "utf8"), context, { filename: file });
 }
 const config = JSON.parse(readFileSync("data/config.json", "utf8"));
 const bank = JSON.parse(readFileSync("data/question-bank.json", "utf8"));
 const help = JSON.parse(readFileSync("data/help-keywords.json", "utf8"));
+const codecSrc = readFileSync("js/codec.js", "utf8");
+const game = readFileSync("js/game.js", "utf8");
 assert.equal(JSON.stringify(bank).includes('"truth"'), false);
-assert.equal(readFileSync("js/game.js", "utf8").includes("lanes.json"), false);
+assert.equal(codecSrc.includes("MDACodec"), false);
+assert.equal(codecSrc.includes("qinghe-detective"), false);
+assert.equal(game.includes("MDACodec"), false);
+assert.equal(game.includes("/teacher"), false);
+assert.equal(game.includes("lanes.json"), false);
+assert.equal(config.salt, undefined);
+assert.equal(config.tokenForC1, undefined);
+assert.equal(globalThis.MDACodec, undefined);
+
+const lengths = new Set();
 let hold = 0;
+const hards = [];
 for (const message of bank.messages) {
-  const answer = await context.MDACodec.unseal(message.sealed.answer, message.id, "answer");
+  assert.equal(/^M\d\d$/.test(message.id), false);
+  lengths.add(message.sealed.answer.length);
+  lengths.add(message.sealed.teacher.length);
+  Object.values(message.sealed.clues).forEach(function (value) { lengths.add(value.length); });
+  const answer = await codec.openField(message.sealed.answer, message.id, "answer");
   if (answer.truth) hold += 1;
-  const clue = await context.MDACodec.unseal(message.sealed.clues.date, message.id, "clue.date");
+  const clue = await codec.openField(message.sealed.clues.date, message.id, "clue.date");
   assert.equal(typeof clue, "string");
   assert.equal(JSON.stringify(bank).includes(clue), false);
+  assert.equal(JSON.stringify(bank).includes(answer.credible_reason), false);
+  const teacher = await codec.openField(message.sealed.teacher, message.id, "teacher");
+  if (teacher.difficulty === "困難") hards.push(message.id);
 }
+assert.equal(lengths.size, 1);
 assert.equal(hold, 6);
-const first = await context.MDADraw.drawDays(bank.messages, "501A07");
-const second = await context.MDADraw.drawDays(bank.messages, "501A07");
+assert.equal(hards.length, 2);
+
+const first = await codec.splitDays(bank.messages, "alpha");
+const second = await codec.splitDays(bank.messages, "alpha");
 assert.deepEqual(first, second);
 assert.equal(new Set(first.day1.concat(first.day2)).size, 12);
-assert.equal(first.day1.includes("M04") && first.day1.includes("M12"), false);
-assert.equal(first.day2.includes("M04") && first.day2.includes("M12"), false);
+const together = function (day) { return day.includes(hards[0]) && day.includes(hards[1]); };
+assert.equal(together(first.day1) || together(first.day2), false);
+let trueCount = 0;
+for (const id of first.day1) {
+  const message = bank.messages.find(function (item) { return item.id === id; });
+  const answer = await codec.openField(message.sealed.answer, id, "answer");
+  if (answer.truth) trueCount += 1;
+}
+assert.ok(trueCount >= 2 && trueCount <= 4);
+const orders = [];
+for (const seed of ["alpha", "beta", "gamma", "delta"]) {
+  orders.push((await codec.splitDays(bank.messages, seed)).day1.join(","));
+}
+assert.ok(new Set(orders).size > 1);
+
 assert.equal(context.MDAScore.scoreDelta(false, 4, "c2", config), -8);
 assert.equal(context.MDAScore.scoreDelta(null, 4, "c3", config), 0);
+assert.equal(context.MDAScore.formatBrier(0.4525), "0.453");
+assert.equal(context.MDAScore.formatBrier(0.2525), "0.253");
+assert.equal(context.MDAScore.formatBrier(0.9025), "0.903");
+assert.equal(context.MDAScore.formatBrier(0.09), "0.090");
+const sunk = context.MDAScore.floorOutcome(10, [-8, -8, -8, -8, -8, -8]);
+assert.equal(sunk.raw, -38);
+assert.equal(sunk.shown, 0);
+assert.equal(sunk.hits, 1);
+
+const allFalse = [0, 1, 2, 3, 4].map(function () { return { judgment: "c2", confidence: 2, correct: true }; }).concat([{ judgment: "c3", confidence: 1, correct: null }]);
+assert.equal(context.MDAScore.bias(allFalse, config, { falseCount: 4, total: 6 }).code, "c2");
+assert.notEqual(context.MDAScore.bias(allFalse, config, { falseCount: 5, total: 6 }).code, "c2");
+const few = [0, 1, 2].map(function () { return { judgment: "c2", confidence: 1, correct: true }; }).concat([0, 1, 2].map(function () { return { judgment: "c3", confidence: 1, correct: null }; }));
+const fewBias = context.MDAScore.bias(few, config, { falseCount: 3, total: 6 });
+assert.equal(fewBias.code, "few");
+assert.equal(fewBias.note.includes("實際"), false);
+const one = context.MDAScore.studentSummary([{ judgment: "c1", confidence: 4, correct: false }], config, { falseCount: 1, total: 6 });
+assert.equal(one.coinsState, "hidden");
+assert.equal(one.brierState, "hidden");
+assert.equal(one.buckets[4].state, "hidden");
+
 const care = context.MDAHelp.match("我不想活了", help);
 assert.equal(care.needs_care, true);
 assert.equal(care.prompt.includes("不想活"), false);
-const csv = context.MDACsv.serialize([{
-  anon_id: "=1+1", day: "1", message_id: "M01", order_in_day: "1", initial_judgment: "不可信",
-  initial_confidence: "4", clue_1: "source", clue_2: "", clue_3: "", stamina_used: "1",
-  final_judgment: "不可信", final_confidence: "4", changed: "False", change_reason_option: "",
-  truth: "真", correct: "False", unsure: "False", coin_delta: "-8", key_clue_checked: "True",
-  editor_turns: "3", editor_blocked_count: "0", pleading_count: "0", frustration_flag: "False",
-  needs_care: "False", needs_care_category: ""
-}]);
+assert.equal(context.MDACodes.classOk("501"), true);
+assert.equal(context.MDACodes.classOk("五年一班"), false);
+assert.equal(context.MDACodes.seatOk("7"), true);
+assert.equal(context.MDACodes.seatOk("A07"), false);
+assert.equal(context.MDACodes.seatOk("王小明"), false);
+assert.equal(context.MDAPii.kind("我叫王小明，電話0912345678"), "phone");
+assert.equal(context.MDAPii.kind("我叫王小明"), "name");
+
+const row = {
+  class_code: "501", anon_id: "7", session_id: "s1", day: "1", closed_at: "2026-11-30T00:00:00.000Z",
+  message_id: "qaaa", order_in_day: "1", initial_judgment: "不可信", initial_confidence: "4",
+  clue_1: "source", clue_2: "", clue_3: "", stamina_used: "1", final_judgment: "不可信",
+  final_confidence: "4", changed: "False", change_reason_option: "", truth: "真", correct: "False",
+  unsure: "False", coin_delta: "-8", coins_raw: "-38", floor_hits: "1", brier: "0.903",
+  key_clue_checked: "True", editor_turns: "3", editor_blocked_count: "0", pleading_count: "0",
+  frustration_flag: "False", needs_care: "False", needs_care_category: "", imported: "False"
+};
+row.anon_id = "=1+1";
+const csv = context.MDACsv.serialize([row]);
 assert.equal(csv.charCodeAt(0), 0xfeff);
-assert.ok(csv.startsWith("\uFEFFanon_id,day,message_id,order_in_day"));
+assert.ok(csv.includes("class_code,anon_id,session_id"));
 assert.ok(csv.includes("'=1+1"));
+assert.ok(csv.includes(",-8,"));
+assert.equal(csv.includes("'-8"), false);
+assert.equal(csv.includes(",-38,"), true);
 assert.equal(context.MDACsv.parse(csv).error, "");
-const game = readFileSync("js/game.js", "utf8");
-assert.equal(game.includes("lanes.json"), false);
-assert.equal(game.includes("difficulty"), false);
+const other = Object.assign({}, row, { class_code: "502", session_id: "s2", anon_id: "7" });
+const same = Object.assign({}, row, { order_in_day: "9" });
+const deduped = context.MDACsv.dedupe([row, other, same]);
+assert.equal(deduped.rows.length, 2);
+assert.equal(deduped.skipped, 1);
+
+const session = {
+  classCode: "501", code: "7", day: 1, sessionId: "s1", seed: "abc",
+  graded: false, phase: "locked", index: 5,
+  itemIds: ["a", "b", "c", "d", "e", "f"],
+  records: ["a", "b", "c", "d", "e", "f"].map(function (id, index) {
+    return { itemId: id, order: index, clues: ["source"], firstJudgment: "c1", firstConfidence: 1, finalJudgment: "c2", finalConfidence: 2, reasons: [] };
+  }),
+  draft: { stage: "locked", plan: [], cursor: 0, reasons: [], opened: {} },
+  summary: null
+};
+assert.equal(context.MDASession.validateClose(session, 6), "");
+session.records.pop();
+assert.equal(context.MDASession.validateClose(session, 6), "records");
+const signed = context.MDASession.canon(session);
+const mac = await codec.signState(signed);
+assert.equal(await codec.verifyState(signed, mac), true);
+assert.equal(await codec.verifyState(signed + "x", mac), false);
 console.log("unit ok");

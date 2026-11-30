@@ -3,3 +3,5 @@ tests
 tools
 .git
 .gitignore
+docs
+.github

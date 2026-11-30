@@ -1,13 +1,11 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
-
+const codec = await import(new URL("../js/codec.js", import.meta.url));
 const context = { console, TextEncoder, TextDecoder, crypto: globalThis.crypto, atob, JSON, Array, Object, String, Number, Boolean, Math, Set, Map };
 context.globalThis = context;
 vm.createContext(context);
-for (const file of ["js/codec.js", "js/checker.js"]) {
-  vm.runInContext(readFileSync(file, "utf8"), context, { filename: file });
-}
+vm.runInContext(readFileSync("js/checker.js", "utf8"), context, { filename: "js/checker.js" });
 
 const rules = JSON.parse(readFileSync("data/checker-rules.json", "utf8"));
 const scripts = JSON.parse(readFileSync("data/editor-scripts.json", "utf8"));
@@ -32,15 +30,20 @@ function product(lists) {
   }, [[]]);
 }
 
+const picked = bankFile.messages.filter(function (message) {
+  return ["3號線", "小浣熊", "收容所"].some(function (needle) { return message.message.includes(needle); });
+});
+assert.equal(picked.length, 3);
 const bank = {};
-for (const message of bankFile.messages) {
-  if (["M02", "M06", "M12"].indexOf(message.id) === -1) continue;
+for (const message of picked) {
   const clues = {};
   for (const key of bankFile.meta.clue_keys) {
-    clues[key] = await context.MDACodec.unseal(message.sealed.clues[key], message.id, "clue." + key);
+    clues[key] = await codec.openField(message.sealed.clues[key], message.id, "clue." + key);
   }
   bank[message.id] = { id: message.id, message: message.message, clues: clues };
 }
+const sampleIds = picked.map(function (message) { return message.id; });
+const raccoon = picked.find(function (message) { return message.message.includes("小浣熊"); });
 
 let total = 0;
 let blocked = 0;
@@ -57,7 +60,7 @@ for (const slot of Object.keys(scripts.slots)) {
         let line = variant;
         xs.forEach(function (name, index) { line = line.replaceAll("{{" + name + "}}", String(combo[index])); });
         if (x) line = line.replaceAll("{{X}}", names[x]);
-        for (const mid of ["M02", "M06", "M12"]) {
+        for (const mid of sampleIds) {
           const checked = def.phase === "plan" ? [] : ["source"];
           const ctx = {
             phase: def.phase,
@@ -85,7 +88,7 @@ const signals = { ask_truth: "這是真的嗎", authority_claim: "老師說可�
 for (const key of Object.keys(scripts.special)) {
   if (key === "note") continue;
   const ctx = {
-    phase: "investigating", answer_revealed: false, message_id: "M06", message_text: bank.M06.message,
+    phase: "investigating", answer_revealed: false, message_id: raccoon.id, message_text: bank[raccoon.id].message,
     clues_checked: [], planned_clues: [], stamina_left: 3, student_input: signals[key] || "", flag: null
   };
   const result = context.MDAChecker.check(scripts.special[key], ctx, rules, null);
@@ -96,7 +99,7 @@ for (const key of Object.keys(rules.fallback)) {
   const phase = ["plan", "investigating", "close"].indexOf(key) !== -1 ? key : "investigating";
   const input = { safety: "有人罵我", distress: "我要哭了", ask_truth: "這是真的嗎", authority_claim: "老師說可以" }[key] || "";
   const ctx = {
-    phase: phase, answer_revealed: phase === "close", message_id: "M06", message_text: bank.M06.message,
+    phase: phase, answer_revealed: phase === "close", message_id: raccoon.id, message_text: bank[raccoon.id].message,
     clues_checked: [], planned_clues: [], stamina_left: 3, student_input: input,
     flag: key === "safety" ? "notify_teacher" : null
   };

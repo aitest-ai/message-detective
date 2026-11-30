@@ -195,6 +195,19 @@ label { display: block; font-weight: 700; margin-bottom: 8px; }
 .coach-name { margin: 0; font-weight: 700; color: var(--teal); }
 .coach-line { margin: 4px 0 0; }
 
+.fiction {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 8px;
+  border: 2px solid #8a3d2a;
+  border-radius: 999px;
+  color: #8a3d2a;
+  font-weight: 700;
+  background: #fff4e8;
+}
+
+.imported { outline: 2px dashed #8a6a52; }
+
 .alert {
   background: #fff4e8;
   border: 2px solid var(--pencil);

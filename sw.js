@@ -1,4 +1,4 @@
-const CACHE = "mda-static-v5";
+const CACHE = "mda-static-v6";
 const FILES = [
   "/",
   "/index.html",
@@ -11,10 +11,13 @@ const FILES = [
   "/js/codec.js",
   "/js/checker.js",
   "/js/help-match.js",
-  "/js/draw.js",
   "/js/storage.js",
   "/js/csv.js",
   "/js/art.js",
+  "/js/codes.js",
+  "/js/session.js",
+  "/js/pii.js",
+  "/js/grade.js",
   "/js/game.js",
   "/js/teacher.js",
   "/js/checker-page.js",
@@ -42,19 +45,32 @@ self.addEventListener("activate", function (event) {
   }).then(function () { return self.clients.claim(); }));
 });
 
+function aliasPath(pathname) {
+  let path = pathname;
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  const lower = path.toLowerCase();
+  if (lower === "/teacher") return "/teacher.html";
+  if (lower === "/checker") return "/checker.html";
+  if (lower === "/teacher.html") return "/teacher.html";
+  if (lower === "/checker.html") return "/checker.html";
+  return path;
+}
+
 self.addEventListener("fetch", function (event) {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  const cachePath = aliasPath(url.pathname);
   event.respondWith((async function () {
     const cache = await caches.open(CACHE);
     try {
       const fresh = await fetch(event.request);
-      if (fresh.ok) await cache.put(event.request, fresh.clone());
-      return fresh;
-    } catch (err) {
-      const cached = await cache.match(event.request) || (event.request.mode === "navigate" ? await cache.match("/index.html") : null);
-      if (cached) return cached;
-      throw err;
-    }
+      if (fresh.ok) {
+        await cache.put(event.request, fresh.clone());
+        return fresh;
+      }
+    } catch (err) { /* fall through to cache */ }
+    const cached = await cache.match(event.request) || await cache.match(cachePath) || (event.request.mode === "navigate" ? await cache.match("/index.html") : null);
+    if (cached) return cached;
+    return fetch(event.request);
   })());
 });

@@ -1,49 +1,107 @@
 #!/usr/bin/env python3
-"""把明文題庫轉成「可放公開 repo」的編碼版：question-bank-v2.public.json
-⚠️ 這是混淆（防止孩子直接在 repo 或開發者工具裡看到答案），不是加密：金鑰必然出現在前端程式裡，懂的人可以解開。
+"""把明文題庫編成可提交的 data/question-bank.json。
 
-編碼：sealed = base64( XOR( utf8(json), keystream ) )，keystream = 重複的 sha256(SALT + id + 欄位名)
-  - 每則的 truth / credible_reason 合併封成 "answer"（結案時才解）
-  - 每條線索各自封（孩子查那一條時才解）
-  - key_clues / clue_value / teaching_point / design_tags 封成 "teacher"（教師端、儀表板用）
-  - spoiler_terms 不放（不接 LLM 版不需要；只在開發時給 test_script_lines.py 用）
-JS 解碼：bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); key = sha256(SALT+id+field)（crypto.subtle.digest）；
-         逐位 XOR 後 new TextDecoder().decode(...) → JSON.parse
+用法（在倉庫根目錄）：
+  python3 tools/encode_bank.py /path/to/plain.json data/question-bank.json
+
+明文請放在倉庫外面。這個指令不會把明文寫進 git。
+密封方式見 tools/seal.py。所有欄位都補到固定長度，避免從密文長短猜真假。
 """
-import json, base64, hashlib, sys
-SALT = "qinghe-detective-v2"   # 公開沒關係，只是避免肉眼直接看到
+import json
+import sys
+from pathlib import Path
 
-def _ks(id_, field, n):
-    k = hashlib.sha256((SALT + id_ + field).encode()).digest()
-    return (k * (n // len(k) + 1))[:n]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seal import seal, unseal
 
-def seal(obj, id_, field):
-    b = json.dumps(obj, ensure_ascii=False).encode()
-    return base64.b64encode(bytes(x ^ y for x, y in zip(b, _ks(id_, field, len(b))))).decode()
+PUBLIC = ["id", "forwarded_by", "sender_type", "message", "has_image", "image_desc", "scene"]
+SCENES = {
+    "books", "bus", "goose", "hall", "stall", "tree", "bread", "bridge", "river", "dogs",
+    "clinic", "cloud", "basket", "lantern", "school",
+}
 
-def unseal(s, id_, field):
-    b = base64.b64decode(s)
-    return json.loads(bytes(x ^ y for x, y in zip(b, _ks(id_, field, len(b)))).decode())
 
-PUBLIC = ["id", "forwarded_by", "sender_type", "message", "has_image", "image_desc"]  # difficulty 不公開：困難題剛好都是假的，會洩題
+def build(src):
+    meta = {k: v for k, v in src["meta"].items() if k not in ("clue_value_scale",)}
+    meta["encoding"] = "固定長度密封。這是混淆，不是加密。演算法在前端模組裡，沒有全域解碼函式。"
+    messages = sorted(src["messages"], key=lambda item: item["id"])
+    out = {"meta": meta, "messages": []}
+    for item in messages:
+        if item["scene"] not in SCENES:
+            raise SystemExit("unknown scene %s" % item["scene"])
+        public = {key: item[key] for key in PUBLIC}
+        public["sealed"] = {
+            "answer": seal(
+                {"truth": bool(item["truth"]), "credible_reason": item["credible_reason"]},
+                item["id"],
+                "answer",
+            ),
+            "clues": {key: seal(item["clues"][key], item["id"], "clue." + key) for key in item["clues"]},
+            "teacher": seal(
+                {
+                    "key_clues": item["key_clues"],
+                    "clue_value": item["clue_value"],
+                    "teaching_point": item["teaching_point"],
+                    "design_tags": item["design_tags"],
+                    "difficulty": item["difficulty"],
+                },
+                item["id"],
+                "teacher",
+            ),
+        }
+        out["messages"].append(public)
+    return out
+
+
+def check(src, public):
+    blob = json.dumps(public, ensure_ascii=False)
+    if '"truth"' in blob:
+        raise SystemExit("public bank contains truth key")
+    lengths = {len(item["sealed"]["answer"]) for item in public["messages"]}
+    lengths |= {len(item["sealed"]["teacher"]) for item in public["messages"]}
+    for item in public["messages"]:
+        lengths |= {len(value) for value in item["sealed"]["clues"].values()}
+    if len(lengths) != 1:
+        raise SystemExit("ciphertext lengths differ: %s" % sorted(lengths))
+    truths = []
+    for src_item, pub_item in zip(sorted(src["messages"], key=lambda item: item["id"]), public["messages"]):
+        answer = unseal(pub_item["sealed"]["answer"], pub_item["id"], "answer")
+        if answer["truth"] != bool(src_item["truth"]):
+            raise SystemExit("roundtrip truth %s" % pub_item["id"])
+        if answer["credible_reason"] != src_item["credible_reason"]:
+            raise SystemExit("roundtrip reason %s" % pub_item["id"])
+        for key, text in src_item["clues"].items():
+            if unseal(pub_item["sealed"]["clues"][key], pub_item["id"], "clue." + key) != text:
+                raise SystemExit("roundtrip clue %s %s" % (pub_item["id"], key))
+            if text.strip() in ("真", "假", "可信", "不可信"):
+                raise SystemExit("clue equals a verdict %s" % pub_item["id"])
+            if text == src_item["credible_reason"]:
+                raise SystemExit("clue equals explanation %s" % pub_item["id"])
+        for secret in (src_item["credible_reason"], src_item["teaching_point"]):
+            if secret and secret in blob and secret not in src_item["message"] and secret not in (src_item.get("image_desc") or ""):
+                raise SystemExit("plaintext leaked %s" % pub_item["id"])
+        truths.append(bool(answer["truth"]))
+    if truths.count(True) != 6 or truths.count(False) != 6:
+        raise SystemExit("bank is not 6 true / 6 false")
+    alternating = all(flag == (index % 2 == 0) for index, flag in enumerate(truths))
+    if alternating:
+        raise SystemExit("file order alternates truth")
+    odds = []
+    for src_item in src["messages"]:
+        tail = src_item["id"][-1]
+        if tail.isdigit() and int(tail) % 2 == 1:
+            odds.append(bool(src_item["truth"]))
+    if len(odds) >= 6 and len(set(odds)) == 1:
+        raise SystemExit("odd ids all share one truth")
+
 
 if __name__ == "__main__":
-    src = json.load(open(sys.argv[1] if len(sys.argv) > 1 else "question-bank-v2.json", encoding="utf-8"))
-    out = {"meta": {k: v for k, v in src["meta"].items() if k not in ("clue_value_scale",)}, "messages": []}
-    out["meta"]["encoding"] = "見 encode_bank.py；混淆非加密"
-    for m in src["messages"]:
-        p = {k: m[k] for k in PUBLIC}
-        p["sealed"] = {"answer": seal({"truth": m["truth"], "credible_reason": m["credible_reason"]}, m["id"], "answer"),
-                       "clues": {c: seal(m["clues"][c], m["id"], "clue." + c) for c in m["clues"]},
-                       "teacher": seal({k: m[k] for k in ["key_clues", "clue_value", "teaching_point", "design_tags", "difficulty"]}, m["id"], "teacher")}
-        out["messages"].append(p)
-    json.dump(out, open("question-bank-v2.public.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    # 自我檢查：可還原、公開檔不含答案明文
-    pub = json.dumps(out, ensure_ascii=False)
-    for m, p in zip(src["messages"], out["messages"]):
-        assert unseal(p["sealed"]["answer"], m["id"], "answer")["truth"] == m["truth"]
-        assert unseal(p["sealed"]["clues"]["date"], m["id"], "clue.date") == m["clues"]["date"]
-        for leak in [m["credible_reason"], m["clues"]["source"], m["teaching_point"]] + m.get("spoiler_terms", []):
-            assert leak not in pub or leak in m["message"] + m["image_desc"], (m["id"], leak)  # 孩子畫面本來就看得到的不算
-    assert '"truth"' not in pub
-    print("question-bank-v2.public.json 已產生；還原測試通過；公開檔不含 truth／理由／線索／spoiler 明文")
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: python3 tools/encode_bank.py PLAIN.json OUT.json")
+    source = json.load(open(sys.argv[1], encoding="utf-8"))
+    public = build(source)
+    check(source, public)
+    with open(sys.argv[2], "w", encoding="utf-8") as handle:
+        json.dump(public, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    print("wrote %s (%s messages)" % (sys.argv[2], len(public["messages"])))
