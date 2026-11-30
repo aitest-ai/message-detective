@@ -37,7 +37,6 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
   let rev = 0;
   let writeQueue = Promise.resolve();
   let grading = false;
-  const CABINET_MAX = 3;
   let reduceMotion = false;
 
   function freshDraft() {
@@ -427,8 +426,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
         el("button", { class: "choice", type: "button", "data-act": "judge", "data-arg": "c3", text: "先壓著" })
       ]));
     }
-    const parkedCount = Object.keys(session.parked || {}).length;
-    main.push(el("button", { class: "ghost", type: "button", "data-act": "park", text: "放進待查櫃（" + parkedCount + "/" + CABINET_MAX + "）" }));
+    main.push(el("button", { class: "ghost", type: "button", "data-act": "park", text: "放進待查櫃" }));
     main.push(el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" }));
     if (Object.keys(session.parked || {}).length) main.push(el("button", { class: "ghost", type: "button", "data-act": "show-cabinet", text: "打開待查櫃" }));
     main.push(noteBox());
@@ -459,8 +457,7 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       topbar(),
       el("main", { class: "main" }, [
         el("h1", { text: "待查櫃" }),
-        el("p", { text: "最多放 " + CABINET_MAX + " 則。這一章結束時，還沒處理的稿會當成先壓著。" }),
-        el("p", { "data-cabinet-count": String(Object.keys(session.parked || {}).length), text: "現在 " + Object.keys(session.parked || {}).length + " / " + CABINET_MAX + " 則。" }),
+        el("p", { text: "先擱著的稿在這裡。拿回來不會重算已經查過的線索。" }),
         list,
         el("button", { class: "primary", type: "button", "data-act": "close-cabinet", text: "回到現在這則" }),
         el("button", { class: "ghost", type: "button", "data-act": "end-chapter", text: "結束這一章" })
@@ -819,13 +816,6 @@ import { openField, signState, verifyState, splitDays } from "./codec.js";
       if (session.phase !== "play") return;
       const item = currentItem();
       if (!item || recordFor(item.id)) return;
-      const parkedCount = Object.keys(session.parked || {}).filter(function (id) { return id !== item.id; }).length;
-      if (parkedCount >= CABINET_MAX) {
-        draft.message = "待查櫃最多放 3 則。";
-        await flushNow();
-        render();
-        return;
-      }
       session.parked[item.id] = { opened: draft.opened, pendingJudgment: draft.pendingJudgment, placement: draft.placement };
       const next = nextUnfinished();
       if (next >= 0 && session.itemIds[next] !== item.id) {

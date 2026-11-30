@@ -99,7 +99,7 @@ async function main() {
   await page.click('[data-act="park"]');
   await page.waitForSelector('[data-screen="cabinet"]');
   const cabinet = await page.evaluate(() => document.body.innerText);
-  if (!cabinet.includes("3 / 3")) fail("待查櫃應顯示 3 / 3");
+  if (cabinet.includes("3 / 3") || cabinet.includes("最多放 3")) fail("待查櫃不該再有 3 則上限");
   await shot(page, "v3-phone-cabinet-375x667");
   await page.click('[data-act="end-chapter"]');
   await page.waitForSelector('[data-screen="chapter"]');
